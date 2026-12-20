@@ -1,0 +1,20 @@
+/
+  Content-Type: text/html; charset=utf-8
+
+/*.html
+  Content-Type: text/html; charset=utf-8
+
+/assets/*.js
+  Content-Type: text/javascript; charset=utf-8
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*.css
+  Content-Type: text/css; charset=utf-8
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/game/*.png
+  Content-Type: image/png
+  Cache-Control: public, max-age=604800
+
+/assets/game/*.json
+  Content-Type: application/json; charset=utf-8
