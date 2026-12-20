@@ -25,7 +25,6 @@ export interface SlotHistoryModalProps {
   language: 'zh' | 'en'
   item: LeaderboardItem
   isAdmin: boolean
-  adminToken: string
   onClose: () => void
   onLeaderboardUpdated: (rows: LeaderboardItem[]) => void
   onReplayMatch: (red: LeagueEntrant, blue: LeagueEntrant) => void
@@ -36,7 +35,6 @@ export function SlotHistoryModal({
   language,
   item,
   isAdmin,
-  adminToken,
   onClose,
   onLeaderboardUpdated,
   onReplayMatch,
@@ -58,13 +56,12 @@ export function SlotHistoryModal({
     setError('')
     const load = async () => {
       try {
-        const res =
-          isAdmin && adminToken
-            ? await fetch(
-                `/api/admin/history?modelName=${encodeURIComponent(slotModel)}&thinkingEffort=${encodeURIComponent(slotEffort)}`,
-                { headers: { 'x-admin-token': adminToken } },
-              )
-            : await fetch(`/api/leaderboard/${item.rank}/history`)
+        const res = isAdmin
+          ? await fetch(
+              `/api/admin/history?modelName=${encodeURIComponent(slotModel)}&thinkingEffort=${encodeURIComponent(slotEffort)}`,
+              { credentials: 'same-origin' },
+            )
+          : await fetch(`/api/leaderboard/${item.rank}/history`)
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const data = await res.json()
         const rows: PublicHistoryEntry[] = Array.isArray(data) ? data : (data.history ?? [])
@@ -79,15 +76,16 @@ export function SlotHistoryModal({
     return () => {
       cancelled = true
     }
-  }, [item.rank, slotModel, slotEffort, isAdmin, adminToken])
+  }, [item.rank, slotModel, slotEffort, isAdmin])
 
   const handleRestore = async (entry: PublicHistoryEntry) => {
-    if (!isAdmin || !adminToken || restoringId) return
+    if (!isAdmin || restoringId) return
     setRestoringId(entry.id)
     try {
       const res = await fetch(`/api/admin/history/${encodeURIComponent(entry.id)}/restore`, {
         method: 'POST',
-        headers: { 'x-admin-token': adminToken },
+        credentials: 'same-origin',
+        headers: { 'x-requested-with': 'tankscript-arena' },
       })
       const body = (await res.json().catch(() => null)) as { leaderboard?: LeaderboardItem[]; error?: string } | null
       if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`)

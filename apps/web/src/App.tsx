@@ -1292,12 +1292,7 @@ function App() {
   }, [leaderboard])
 
   useEffect(() => {
-    if (!adminToken) {
-      setIsAdmin(false)
-      setPendingReviewCount(0)
-      return
-    }
-    fetch('/api/admin/status', { headers: { 'x-admin-token': adminToken } })
+    fetch('/api/admin/status', { credentials: 'same-origin' })
       .then(res => (res.ok ? res.json() : { isAdmin: false, pendingCount: 0 }))
       .then((data: { isAdmin?: boolean; pendingCount?: number }) => {
         if (data.isAdmin) {
@@ -1306,16 +1301,13 @@ function App() {
         } else {
           setIsAdmin(false)
           setPendingReviewCount(0)
-          setAdminToken('')
-          try {
-            window.sessionStorage.removeItem('tankscript-admin-token')
-          } catch {
-            /* ignore */
-          }
         }
       })
-      .catch(() => setIsAdmin(false))
-  }, [adminToken])
+      .catch(() => {
+        setIsAdmin(false)
+        setPendingReviewCount(0)
+      })
+  }, [])
 
   // 3D simulation loop
   useEffect(() => {
@@ -1728,24 +1720,24 @@ function App() {
     try {
       const response = await fetch('/api/admin/verify', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-requested-with': 'tankscript-arena' },
         body: JSON.stringify({ token }),
       })
       if (!response.ok) {
-        showToast(text.admin.loginFailed, 2400)
+        if (response.status === 429) {
+          const detail = await response.json().then((body: { error?: string }) => body.error ?? '', () => '')
+          showToast(detail || text.admin.loginFailed, 3200)
+        } else {
+          showToast(text.admin.loginFailed, 2400)
+        }
         return
       }
       const data = (await response.json().catch(() => null)) as { pendingCount?: number } | null
-      setAdminToken(token)
       setIsAdmin(true)
       setPendingReviewCount(Number(data?.pendingCount ?? 0))
       setAdminModalOpen(false)
       setAdminInput('')
-      try {
-        window.sessionStorage.setItem('tankscript-admin-token', token)
-      } catch {
-        /* ignore */
-      }
       if (pendingOpenLeagueRef.current) {
         pendingOpenLeagueRef.current = false
         setRunning(false)
@@ -1760,23 +1752,22 @@ function App() {
 
   const logoutAdmin = () => {
     setIsAdmin(false)
-    setAdminToken('')
     setPendingReviewCount(0)
     setReviewModalOpen(false)
     setChallengeResult(false)
     setLeagueModalOpen(false)
     setDeleteTarget(null)
     pendingOpenLeagueRef.current = false
-    try {
-      window.sessionStorage.removeItem('tankscript-admin-token')
-    } catch {
-      /* ignore */
-    }
+    void fetch('/api/admin/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'x-requested-with': 'tankscript-arena' },
+    }).catch(() => undefined)
     showToast(text.admin.logoutOk, 2000)
   }
 
   const openLeagueModal = () => {
-    if (!isAdmin || !adminToken) {
+    if (!isAdmin) {
       pendingOpenLeagueRef.current = true
       setAdminModalOpen(true)
       showToast(text.admin.leagueAdminOnly, 2400)
@@ -1866,14 +1857,16 @@ function App() {
   }
 
   const reorderRank = async (fromRank: number, toRank: number) => {
-    if (!isAdmin || !adminToken) return
+    if (!isAdmin) return
     try {
       const response = await fetch('/api/leaderboard/reorder', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-admin-token': adminToken },
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-requested-with': 'tankscript-arena' },
         body: JSON.stringify({ fromRank, toRank }),
       })
       if (!response.ok) {
+        if (response.status === 403) setIsAdmin(false)
         showToast(text.admin.reorderFailed, 2200)
         return
       }
@@ -1886,16 +1879,18 @@ function App() {
   }
 
   const confirmDeleteEntry = async () => {
-    if (!isAdmin || !adminToken || !deleteTarget || deletingEntry) return
+    if (!isAdmin || !deleteTarget || deletingEntry) return
     const target = deleteTarget
     setDeletingEntry(true)
     try {
       const qs = target.id ? `?id=${encodeURIComponent(target.id)}` : ''
       const response = await fetch(`/api/leaderboard/${target.rank}${qs}`, {
         method: 'DELETE',
-        headers: { 'x-admin-token': adminToken },
+        credentials: 'same-origin',
+        headers: { 'x-requested-with': 'tankscript-arena' },
       })
       if (!response.ok) {
+        if (response.status === 403) setIsAdmin(false)
         const detail = await response.json().then((body: { error?: string }) => body.error ?? '', () => '')
         showToast(`${text.admin.deleteFailed}${detail ? ` · ${detail}` : ''}`, 2600)
         if (response.status === 404 || response.status === 409) refreshLeaderboard()
@@ -1960,13 +1955,14 @@ function App() {
     }
 
     // Admin direct submit
-    if (isAdmin && adminToken) {
+    if (isAdmin) {
       if (!playerName.trim() || !scriptName.trim()) return
       setSubmittingScore(true)
       try {
         const response = await fetch('/api/leaderboard/submit', {
           method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-admin-token': adminToken },
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-requested-with': 'tankscript-arena' },
           body: JSON.stringify({
             targetRank: challenge.rank,
             playerName,
@@ -2647,7 +2643,6 @@ function App() {
       {reviewModalOpen && isAdmin && (
         <ReviewQueueModal
           language={language}
-          adminToken={adminToken}
           onClose={() => setReviewModalOpen(false)}
           onLeaderboardUpdated={rows => setLeaderboard(rows)}
           onPendingCountChange={setPendingReviewCount}
@@ -2661,7 +2656,6 @@ function App() {
           language={language}
           item={historyItem}
           isAdmin={isAdmin}
-          adminToken={adminToken}
           onClose={() => setHistoryItem(null)}
           onLeaderboardUpdated={rows => setLeaderboard(rows)}
           onReplayMatch={replayLeagueMatch}

@@ -52,7 +52,6 @@ interface ReviewSubmissionItem {
 
 export interface ReviewQueueModalProps {
   language: 'zh' | 'en'
-  adminToken: string
   onClose: () => void
   onLeaderboardUpdated: (rows: LeaderboardItem[]) => void
   onPendingCountChange: (count: number) => void
@@ -62,7 +61,6 @@ export interface ReviewQueueModalProps {
 
 export function ReviewQueueModal({
   language,
-  adminToken,
   onClose,
   onLeaderboardUpdated,
   onPendingCountChange,
@@ -87,7 +85,7 @@ export function ReviewQueueModal({
       setError('')
       try {
         const res = await fetch(`/api/admin/submissions?status=${statusFilter}`, {
-          headers: { 'x-admin-token': adminToken },
+          credentials: 'same-origin',
         })
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const data = (await res.json()) as ReviewSubmissionItem[]
@@ -99,7 +97,7 @@ export function ReviewQueueModal({
         setLoading(false)
       }
     },
-    [adminToken, onPendingCountChange],
+    [onPendingCountChange],
   )
 
   useEffect(() => {
@@ -198,7 +196,8 @@ export function ReviewQueueModal({
       const targetRank = overrideVal ? Number(overrideVal) : sub.targetRank
       const res = await fetch(`/api/admin/submissions/${encodeURIComponent(sub.id)}/approve`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-admin-token': adminToken },
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-requested-with': 'tankscript-arena' },
         body: JSON.stringify({
           targetRank,
           reviewNote: noteInputs[sub.id] ?? '',
@@ -230,7 +229,8 @@ export function ReviewQueueModal({
     try {
       const res = await fetch(`/api/admin/submissions/${encodeURIComponent(sub.id)}/reject`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-admin-token': adminToken },
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-requested-with': 'tankscript-arena' },
         body: JSON.stringify({
           reviewNote: noteInputs[sub.id] ?? '',
           blockSource,
