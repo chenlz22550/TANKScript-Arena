@@ -1,54 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LeagueEntrant } from '@tankscript/engine'
+import type { PendingSubmissionItem } from '@tankscript/shared'
+import { apiClient } from '../api/client'
 import { runQuickMatch, type QuickMatchResult } from '../sandboxBenchmark'
 import type { LeaderboardItem } from './LeaderboardPanel'
-
-interface ReviewSubmissionItem {
-  id: string
-  targetRank: number
-  modelName: string
-  thinkingEffort: string
-  scriptName: string
-  contributorName: string
-  generatedDate: string
-  note: string
-  scriptCode: string
-  codeHash: string
-  matchStats: {
-    ticks?: number
-    winner?: string | null
-    redBaseHp?: number
-    blueBaseHp?: number
-    redResourceNodes?: number
-    blueResourceNodes?: number
-  } | null
-  anonId: string
-  anonSubmissionCount: number
-  fingerprintHash: string
-  ipHash: string
-  userAgent: string
-  turnstileVerified: boolean
-  status: 'pending' | 'approved' | 'rejected'
-  reviewNote: string
-  createdAt: string
-  updatedAt: string
-  reviewedAt: string | null
-  existingSlot: {
-    rank: number
-    id: string
-    playerName: string
-    scriptName: string
-    contributorName: string
-    scriptCode: string
-  } | null
-  targetEntry: {
-    rank: number
-    id: string
-    playerName: string
-    scriptName: string
-    scriptCode: string
-  } | null
-}
 
 export interface ReviewQueueModalProps {
   language: 'zh' | 'en'
@@ -69,7 +24,7 @@ export function ReviewQueueModal({
 }: ReviewQueueModalProps) {
   const zh = language === 'zh'
   const [filter, setFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending')
-  const [items, setItems] = useState<ReviewSubmissionItem[]>([])
+  const [items, setItems] = useState<PendingSubmissionItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [rankOverrides, setRankOverrides] = useState<Record<string, string>>({})
@@ -84,11 +39,7 @@ export function ReviewQueueModal({
       setLoading(true)
       setError('')
       try {
-        const res = await fetch(`/api/admin/submissions?status=${statusFilter}`, {
-          credentials: 'same-origin',
-        })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const data = (await res.json()) as ReviewSubmissionItem[]
+        const data = await apiClient.getPendingSubmissions(statusFilter)
         setItems(data)
         if (statusFilter === 'pending') onPendingCountChange(data.length)
       } catch (err) {
@@ -110,7 +61,7 @@ export function ReviewQueueModal({
     }
   }, [])
 
-  const pickOpponent = (sub: ReviewSubmissionItem) => {
+  const pickOpponent = (sub: PendingSubmissionItem) => {
     if (sub.existingSlot) {
       return {
         label: zh
@@ -136,7 +87,7 @@ export function ReviewQueueModal({
     return null
   }
 
-  const handleFastVerify = async (sub: ReviewSubmissionItem) => {
+  const handleFastVerify = async (sub: PendingSubmissionItem) => {
     const opp = pickOpponent(sub)
     if (!opp) {
       onToast(zh ? '未找到可对比的对手脚本' : 'No opponent script found to benchmark against')
@@ -162,7 +113,7 @@ export function ReviewQueueModal({
     }
   }
 
-  const handleReplay3d = (sub: ReviewSubmissionItem) => {
+  const handleReplay3d = (sub: PendingSubmissionItem) => {
     const opp = pickOpponent(sub)
     if (!opp) return
     const red: LeagueEntrant = {
@@ -188,23 +139,16 @@ export function ReviewQueueModal({
     onReplayMatch(red, blue)
   }
 
-  const handleApprove = async (sub: ReviewSubmissionItem) => {
+  const handleApprove = async (sub: PendingSubmissionItem) => {
     if (busyId) return
     setBusyId(sub.id)
     try {
       const overrideVal = rankOverrides[sub.id]
       const targetRank = overrideVal ? Number(overrideVal) : sub.targetRank
-      const res = await fetch(`/api/admin/submissions/${encodeURIComponent(sub.id)}/approve`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'x-requested-with': 'tankscript-arena' },
-        body: JSON.stringify({
-          targetRank,
-          reviewNote: noteInputs[sub.id] ?? '',
-        }),
+      const body = await apiClient.approveSubmission(sub.id, {
+        targetRank,
+        reviewNote: noteInputs[sub.id] ?? '',
       })
-      const body = (await res.json().catch(() => null)) as { leaderboard?: LeaderboardItem[]; archivedEntryId?: string | null; error?: string } | null
-      if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`)
       if (Array.isArray(body?.leaderboard)) onLeaderboardUpdated(body.leaderboard)
       onToast(
         body?.archivedEntryId
@@ -223,21 +167,14 @@ export function ReviewQueueModal({
     }
   }
 
-  const handleReject = async (sub: ReviewSubmissionItem, blockSource: boolean) => {
+  const handleReject = async (sub: PendingSubmissionItem, blockSource: boolean) => {
     if (busyId) return
     setBusyId(sub.id)
     try {
-      const res = await fetch(`/api/admin/submissions/${encodeURIComponent(sub.id)}/reject`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'x-requested-with': 'tankscript-arena' },
-        body: JSON.stringify({
-          reviewNote: noteInputs[sub.id] ?? '',
-          blockSource,
-        }),
+      await apiClient.rejectSubmission(sub.id, {
+        reviewNote: noteInputs[sub.id] ?? '',
+        blockSource,
       })
-      const body = (await res.json().catch(() => null)) as { error?: string } | null
-      if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`)
       onToast(
         blockSource
           ? zh

@@ -1,21 +1,16 @@
+import type { LeaderboardEntry } from '@tankscript/shared'
 import { resolveLeaderboardModel } from '../scriptMeta'
 
-export interface LeaderboardItem {
-  rank: number
-  id?: string
-  playerName: string
-  scriptName: string
-  modelName?: string
-  thinkingEffort?: string
-  generatedDate?: string
-  note: string
-  contributorName?: string
-  historyCount?: number
-  createdAt: string
-  wins: number
-  defenses: number
-  leaguePoints?: number | null
-}
+export type LeaderboardItem = Pick<
+  LeaderboardEntry,
+  'rank' | 'playerName' | 'scriptName' | 'note' | 'createdAt' | 'wins' | 'defenses'
+> &
+  Partial<
+    Pick<
+      LeaderboardEntry,
+      'id' | 'modelName' | 'thinkingEffort' | 'generatedDate' | 'contributorName' | 'historyCount' | 'leaguePoints'
+    >
+  >
 
 export interface LeaderboardPanelProps {
   language: 'zh' | 'en'

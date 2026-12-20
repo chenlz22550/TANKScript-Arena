@@ -1,25 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { LeagueEntrant } from '@tankscript/engine'
+import type { ScriptHistoryEntry } from '@tankscript/shared'
+import { apiClient } from '../api/client'
 import type { LeaderboardItem } from './LeaderboardPanel'
-
-interface PublicHistoryEntry {
-  id: string
-  entryId: string
-  modelName: string
-  thinkingEffort: string
-  playerName: string
-  scriptName: string
-  contributorName: string
-  generatedDate: string
-  note: string
-  rankAtArchive: number
-  wins: number
-  defenses: number
-  leaguePoints: number | null
-  createdAt: string
-  archivedAt: string
-  scriptCode?: string
-}
 
 export interface SlotHistoryModalProps {
   language: 'zh' | 'en'
@@ -42,7 +25,7 @@ export function SlotHistoryModal({
 }: SlotHistoryModalProps) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [history, setHistory] = useState<PublicHistoryEntry[]>([])
+  const [history, setHistory] = useState<ScriptHistoryEntry[]>([])
   const [restoringId, setRestoringId] = useState<string | null>(null)
   const [replayingId, setReplayingId] = useState<string | null>(null)
 
@@ -56,15 +39,10 @@ export function SlotHistoryModal({
     setError('')
     const load = async () => {
       try {
-        const res = isAdmin
-          ? await fetch(
-              `/api/admin/history?modelName=${encodeURIComponent(slotModel)}&thinkingEffort=${encodeURIComponent(slotEffort)}`,
-              { credentials: 'same-origin' },
-            )
-          : await fetch(`/api/leaderboard/${item.rank}/history`)
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const data = await res.json()
-        const rows: PublicHistoryEntry[] = Array.isArray(data) ? data : (data.history ?? [])
+        const data = isAdmin
+          ? await apiClient.getAdminHistory(slotModel, slotEffort)
+          : await apiClient.getSlotHistory(item.rank)
+        const rows: ScriptHistoryEntry[] = Array.isArray(data) ? data : (data.history ?? [])
         if (!cancelled) setHistory(rows)
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err))
@@ -78,17 +56,11 @@ export function SlotHistoryModal({
     }
   }, [item.rank, slotModel, slotEffort, isAdmin])
 
-  const handleRestore = async (entry: PublicHistoryEntry) => {
+  const handleRestore = async (entry: ScriptHistoryEntry) => {
     if (!isAdmin || restoringId) return
     setRestoringId(entry.id)
     try {
-      const res = await fetch(`/api/admin/history/${encodeURIComponent(entry.id)}/restore`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'x-requested-with': 'tankscript-arena' },
-      })
-      const body = (await res.json().catch(() => null)) as { leaderboard?: LeaderboardItem[]; error?: string } | null
-      if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`)
+      const body = await apiClient.restoreHistory(entry.id)
       if (Array.isArray(body?.leaderboard)) onLeaderboardUpdated(body.leaderboard)
       onToast(zh ? `已恢复历史版本「${entry.scriptName}」，原当前版本已自动归档` : `Restored "${entry.scriptName}" (previous active script archived)`)
       onClose()
@@ -99,13 +71,11 @@ export function SlotHistoryModal({
     }
   }
 
-  const handleReplayVsCurrent = async (entry: PublicHistoryEntry) => {
+  const handleReplayVsCurrent = async (entry: ScriptHistoryEntry) => {
     if (!entry.scriptCode || replayingId) return
     setReplayingId(entry.id)
     try {
-      const res = await fetch(`/api/leaderboard/${item.rank}/challenge-script`)
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const current = (await res.json()) as { scriptCode?: string }
+      const current = await apiClient.getChallengeScript(item.rank)
       if (!current.scriptCode) throw new Error('Missing current script code')
       const red: LeagueEntrant = {
         id: `hist-${entry.id}`,

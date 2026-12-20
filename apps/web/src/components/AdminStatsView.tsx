@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { AdminStatsResponse, AnalyticsRange } from '@tankscript/shared'
 import type { AnalyticsFeature } from '../analyticsClient'
+import { ApiError, apiClient } from '../api/client'
 import { classifyModelFamily } from '../scriptMeta'
 import type { ModelFamily } from '../scriptMeta'
 import { DonutChart, HorizontalBarList, TrendAreaChart } from './AdminStatsCharts'
-import type { DonutChartItem, HorizontalBarItem, TrendPoint } from './AdminStatsCharts'
+import type { DonutChartItem, HorizontalBarItem } from './AdminStatsCharts'
 import './admin-stats.css'
 
 export interface AdminStatsViewProps {
@@ -11,65 +13,7 @@ export interface AdminStatsViewProps {
   adminToken?: string
 }
 
-export type StatsRange = 'today' | '7d' | '30d' | 'all'
-
-interface AdminStatsOverview {
-  totalPv: number
-  totalUv: number
-  newVisitors: number
-  returningVisitors: number
-  todayPv: number
-  todayUv: number
-  peakBucket: string | null
-  peakPv: number
-  totalFeatureEvents: number
-}
-
-interface AdminStatsFeatureItem {
-  feature: string
-  count: number
-  share: number
-}
-
-interface AdminStatsTargetItem {
-  id: string
-  label: string
-  modelName: string
-  total: number
-  challenges: number
-  duels: number
-}
-
-interface AdminStatsModelItem {
-  modelName: string
-  total: number
-  challenges: number
-  duels: number
-}
-
-interface AdminStatsDimItem {
-  key: string
-  count: number
-  share: number
-}
-
-interface AdminStatsResponse {
-  range: StatsRange
-  granularity: 'hour' | 'day'
-  generatedAt: string
-  retentionDays: number
-  overview: AdminStatsOverview
-  trend: TrendPoint[]
-  features: AdminStatsFeatureItem[]
-  topTargets: AdminStatsTargetItem[]
-  topModels: AdminStatsModelItem[]
-  environment: {
-    devices: AdminStatsDimItem[]
-    languages: AdminStatsDimItem[]
-    countries: AdminStatsDimItem[]
-    referrers: AdminStatsDimItem[]
-  }
-}
+export type StatsRange = AnalyticsRange
 
 type LeaderboardRankTab = 'targets' | 'models'
 
@@ -380,44 +324,22 @@ export function AdminStatsView({ language, adminToken }: AdminStatsViewProps) {
 
       try {
         const tzOffset = new Date().getTimezoneOffset()
-        const qs = new URLSearchParams({
+        const json = await apiClient.getAdminStats({
           range: targetRange,
-          tzOffset: String(tzOffset),
-        })
-        const headers: Record<string, string> = {}
-        if (adminToken) headers['x-admin-token'] = adminToken
-        const res = await fetch(`/api/admin/stats?${qs.toString()}`, {
-          method: 'GET',
-          credentials: 'same-origin',
-          headers,
+          tzOffset,
+          adminToken,
           signal: controller.signal,
         })
-
-        if (res.status === 401 || res.status === 403) {
-          setErrorKind('auth')
-          setErrorDetail(`HTTP ${res.status}`)
-          return
-        }
-
-        if (!res.ok) {
-          let detail = `HTTP ${res.status}`
-          try {
-            const errJson = (await res.json()) as { error?: string }
-            if (errJson?.error) detail = errJson.error
-          } catch {
-            // ignore non-json error body
-          }
-          setErrorKind('network')
-          setErrorDetail(detail)
-          return
-        }
-
-        const json = (await res.json()) as AdminStatsResponse
         if (!controller.signal.aborted) {
           setData(json)
         }
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          setErrorKind('auth')
+          setErrorDetail(`HTTP ${err.status}`)
+          return
+        }
         setErrorKind('network')
         setErrorDetail((err as Error)?.message || '')
       } finally {

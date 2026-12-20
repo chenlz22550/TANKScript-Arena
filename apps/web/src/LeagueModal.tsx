@@ -6,42 +6,16 @@ import type {
   LeagueStandingRow,
   LeagueTiebreakReason,
 } from '@tankscript/engine'
+import type { ChallengeScript, LeaderboardEntry } from '@tankscript/shared'
+import { apiClient } from './api/client'
 import { runLeagueTournament } from './leagueRunner'
 import type { LeagueProgressSnapshot } from './leagueRunner'
 import { resolveLeaderboardModel } from './scriptMeta'
 
 type Language = 'zh' | 'en'
 
-export interface ServerLeagueScript {
-  rank: number
-  id: string
-  playerName: string
-  scriptName: string
-  modelName?: string
-  thinkingEffort?: string
-  generatedDate?: string
-  note: string
-  scriptCode: string
-  wins: number
-  defenses: number
-  leaguePoints?: number | null
-  createdAt: string
-}
-
-export interface UpdatedLeaderboardRow {
-  rank: number
-  id?: string
-  playerName: string
-  scriptName: string
-  modelName?: string
-  thinkingEffort?: string
-  generatedDate?: string
-  note: string
-  createdAt: string
-  wins: number
-  defenses: number
-  leaguePoints?: number | null
-}
+export type ServerLeagueScript = ChallengeScript
+export type UpdatedLeaderboardRow = LeaderboardEntry
 
 interface LeagueModalProps {
   language: Language
@@ -206,11 +180,7 @@ export function LeagueModal({
     setLoading(true)
     setLoadError('')
     try {
-      const res = await fetch('/api/leaderboard/league-scripts?limit=100', {
-        credentials: 'same-origin',
-      })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const rows = (await res.json()) as ServerLeagueScript[]
+      const rows = await apiClient.getLeagueScripts(100)
       setCandidates(rows)
       setTopX((prev) => Math.max(2, Math.min(prev, rows.length || 2)))
       return rows
@@ -254,33 +224,19 @@ export function LeagueModal({
       if (standings.length < 2) return
       setSyncState('syncing')
       try {
-        const res = await fetch('/api/leaderboard/league-apply', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'content-type': 'application/json',
-            'x-requested-with': 'tankscript-arena',
-          },
-          body: JSON.stringify({
-            orderedIds: standings.map((s) => s.id),
-            leaguePoints: Object.fromEntries(standings.map((s) => [s.id, s.points])),
-            statsDelta: standings.map((s) => ({
-              id: s.id,
-              winsDelta: s.koWins + s.decisionWins,
-            })),
-          }),
+        const updated = await apiClient.applyLeagueResults({
+          orderedIds: standings.map((s) => s.id),
+          leaguePoints: Object.fromEntries(standings.map((s) => [s.id, s.points])),
+          statsDelta: standings.map((s) => ({
+            id: s.id,
+            winsDelta: s.koWins + s.decisionWins,
+          })),
         })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const updated = (await res.json()) as UpdatedLeaderboardRow[]
         setSyncState('synced')
         onLeaderboardUpdated(updated)
         onToast(copy.syncedBanner.replace('{n}', String(standings.length)))
         // Refresh candidate ranks in the background so a subsequent run starts from the newly applied ranks.
-        const refreshed = await fetch('/api/leaderboard/league-scripts?limit=100', {
-          credentials: 'same-origin',
-        })
-          .then((r) => (r.ok ? (r.json() as Promise<ServerLeagueScript[]>) : null))
-          .catch(() => null)
+        const refreshed = await apiClient.getLeagueScripts(100).catch(() => null)
         if (refreshed) setCandidates(refreshed)
       } catch {
         setSyncState('failed')

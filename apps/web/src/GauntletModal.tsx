@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LeagueEntrant, LeagueFixture, LeagueMatchRecord } from '@tankscript/engine'
+import { apiClient } from './api/client'
 import { runLeagueTournament } from './leagueRunner'
 import type { LeagueProgressSnapshot } from './leagueRunner'
 import { resolveLeaderboardModel } from './scriptMeta'
@@ -117,17 +118,6 @@ const COPY = {
 
 type Status = 'loading' | 'running' | 'finished' | 'aborted' | 'error'
 
-interface ChallengeScriptPayload {
-  id?: string
-  playerName?: string
-  scriptName?: string
-  modelName?: string
-  thinkingEffort?: string
-  generatedDate?: string
-  note?: string
-  scriptCode?: string
-}
-
 function fmtPts(value: number) {
   return Number.isInteger(value) ? String(value) : value.toFixed(1)
 }
@@ -172,9 +162,7 @@ export function GauntletModal({ language, scriptCode, myName, myScriptName, myMo
     const targets = [...leaderboard].sort((a, b) => a.rank - b.rank).slice(0, n)
     const loaded = await Promise.all(targets.map(async (item): Promise<LeagueEntrant | null> => {
       try {
-        const res = await fetch(`/api/leaderboard/${item.rank}/challenge-script`, { signal: controller.signal })
-        if (!res.ok) return null
-        const data = await res.json() as ChallengeScriptPayload
+        const data = await apiClient.getChallengeScript(item.rank, controller.signal)
         if (!data.scriptCode) return null
         return {
           id: data.id ?? item.id ?? `rank-${item.rank}`,
