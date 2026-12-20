@@ -19,7 +19,9 @@
     "typecheck:engine": "npm --workspace packages/engine run typecheck",
     "typecheck:server": "npm --workspace apps/server run typecheck",
     "typecheck:web": "npm --workspace apps/web run typecheck",
-    "typecheck:worker": "npm --workspace apps/worker run typecheck"
+    "typecheck:worker": "npm --workspace apps/worker run typecheck",
+    "deploy": "node apps/worker/scripts/deploy.mjs",
+    "deploy:dry-run": "node apps/worker/scripts/deploy.mjs --dry-run"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
