@@ -7,17 +7,19 @@
     "dev": "concurrently \"npm:dev:server\" \"npm:dev:web\"",
     "dev:server": "npm --workspace apps/server run dev",
     "dev:web": "npm --workspace apps/web run dev",
-    "build": "npm run build:engine && npm run build:server && npm run build:web",
+    "build": "npm run build:engine && npm run build:server && npm run build:web && npm run build:worker",
     "build:engine": "npm --workspace packages/engine run build",
     "build:server": "npm --workspace apps/server run build",
     "build:web": "npm --workspace apps/web run build",
+    "build:worker": "npm --workspace apps/worker run build",
     "test": "npm run test:engine && npm run test:server",
     "test:engine": "npm --workspace packages/engine run test",
     "test:server": "npm --workspace apps/server run test",
-    "typecheck": "npm run typecheck:engine && npm run typecheck:server && npm run typecheck:web",
+    "typecheck": "npm run typecheck:engine && npm run typecheck:server && npm run typecheck:web && npm run typecheck:worker",
     "typecheck:engine": "npm --workspace packages/engine run typecheck",
     "typecheck:server": "npm --workspace apps/server run typecheck",
-    "typecheck:web": "npm --workspace apps/web run typecheck"
+    "typecheck:web": "npm --workspace apps/web run typecheck",
+    "typecheck:worker": "npm --workspace apps/worker run typecheck"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

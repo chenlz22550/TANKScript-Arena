@@ -13,7 +13,11 @@ export default defineConfig({
       output: {
         // Three.js gets its own vendor chunk; it is only fetched when the lazily imported 3D scene loads.
         codeSplitting: {
-          groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/, priority: 20 }],
+          groups: [
+            { name: 'three', test: /node_modules[\\/]three[\\/]/, priority: 20 },
+            { name: 'codemirror', test: /node_modules[\\/](@codemirror|@lezer)[\\/]/, priority: 18 },
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 15 },
+          ],
         },
       },
     },

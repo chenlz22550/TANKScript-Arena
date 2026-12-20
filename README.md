@@ -69,8 +69,10 @@ npm run dev
 ```text
 TANKScript-Arena/
 ├── packages/engine/   # 无 DOM 依赖的确定性对战引擎（地图、地形、弹道、迷雾、兵种、联赛积分、内置脚本）
-├── apps/server/       # Express + better-sqlite3 天梯排行榜与挑战令牌服务
+├── apps/server/       # 本地开发用 Express + better-sqlite3 天梯排行榜服务
+├── apps/worker/       # Cloudflare Workers + D1 边缘部署版服务端与 schema/seed 脚本
 ├── apps/web/          # Vite + React + Three.js 3D 战场、独立三区脚本工作台与试炼/联赛 UI
+├── cloudflare.config.ts # Cloudflare CLI (`cf`) Workers + Static Assets + D1 配置
 ├── assets/            # 美术纹理、坦克序列帧与资源清单
 └── arena-lab/         # 示例大模型战术脚本参考
 ```
@@ -150,6 +152,28 @@ function onTick(state) {
 - `POST /api/leaderboard/submit` — （管理员）提交获胜挑战并顺延榜单
 - `POST /api/leaderboard/reorder` / `DELETE /api/leaderboard/:rank` — （管理员）调整次序 / 删除选手
 - `GET /api/leaderboard/league-scripts` / `POST /api/leaderboard/league-apply` — （管理员）批量拉取联赛脚本与写回积分排名
+
+---
+
+## 部署到 Cloudflare Workers
+
+项目已内置完整的 **Cloudflare Workers + Static Assets + D1** 边缘部署方案（静态前端由 Workers Static Assets 免费托管，`/api/*` 路由由 [apps/worker](./apps/worker/src/index.ts) + D1 处理）：
+
+```bash
+# 1. 构建前端、Worker 与种子 SQL
+npm run build
+node apps/worker/scripts/generate-seed-sql.mjs
+
+# 2. 创建 D1 数据库（将返回的数据库 ID 填入 cloudflare.config.ts），并导入表结构与种子数据
+cf d1 create tankscript-arena-db
+# 使用 apps/worker/schema.sql 与 apps/worker/dist/seed.sql 初始化 D1 数据表
+
+# 3. 部署 Worker 与静态资源
+cf deploy
+
+# 4. 按需设置管理员口令 Secret（切勿写入代码或配置文件）
+npx wrangler secret put ADMIN_TOKEN --name tankscript-arena
+```
 
 ---
 
