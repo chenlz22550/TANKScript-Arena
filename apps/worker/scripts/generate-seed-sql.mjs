@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const seedModuleUrl = pathToFileURL(resolve(root, 'apps/server/dist/seedScripts.js')).href;
+const seedModuleUrl = pathToFileURL(resolve(root, 'packages/shared/dist/seedScripts.js')).href;
 const { officialSeedScripts } = await import(seedModuleUrl);
 
 function sqlQuote(value) {

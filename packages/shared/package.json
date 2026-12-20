@@ -1,0 +1,26 @@
+{
+  "name": "@tankscript/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./seedScripts": {
+      "types": "./dist/seedScripts.d.ts",
+      "default": "./dist/seedScripts.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@tankscript/engine": "*"
+  }
+}
