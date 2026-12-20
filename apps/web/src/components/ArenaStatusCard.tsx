@@ -159,6 +159,21 @@ export function ArenaStatusCard({
                   {modelName}
                 </em>
               )}
+              {effort?.trim() && (
+                <em
+                  className={`effort-chip ${
+                    ['max', 'xhigh', 'ultra'].includes(effort.trim().toLowerCase())
+                      ? 'effort-max'
+                      : effort.trim().toLowerCase() === 'high'
+                        ? 'effort-high'
+                        : effort.trim().toLowerCase() === 'medium'
+                          ? 'effort-medium'
+                          : 'effort-low'
+                  }`}
+                >
+                  {effort.trim()}
+                </em>
+              )}
               <strong className="status-script-name">{displayScriptName}</strong>
               <span
                 className={`status-state-pill${scriptPending ? ' pending' : ' ready'}`}

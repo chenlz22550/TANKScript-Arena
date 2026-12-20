@@ -130,6 +130,15 @@ function formatLeaguePoints(points: number | null | undefined): string {
   return Number.isInteger(points) ? String(points) : points.toFixed(1)
 }
 
+function classifyEffortTone(effort: string | undefined): string {
+  const s = (effort ?? '').trim().toLowerCase()
+  if (!s) return ''
+  if (s === 'max' || s === 'xhigh' || s === 'ultra' || s === 'very high') return 'effort-max'
+  if (s === 'high') return 'effort-high'
+  if (s === 'medium' || s === 'med' || s === 'default' || s === '默认') return 'effort-medium'
+  return 'effort-low'
+}
+
 export function LeaderboardPanel({
   language,
   items,
@@ -343,6 +352,12 @@ export function LeaderboardPanel({
               ? copy.officialBadge
               : badge.label
             : ''
+          const isDuplicateModelLabel = Boolean(
+            badge &&
+              badgeText &&
+              item.playerName.trim().toLowerCase() === badgeText.trim().toLowerCase(),
+          )
+          const effortText = item.thinkingEffort?.trim() || ''
           const hasLeaguePts = typeof item.leaguePoints === 'number' && Number.isFinite(item.leaguePoints)
           const ptsText = formatLeaguePoints(item.leaguePoints)
           const isPickedRed = duelMode && sameLeaderboardItem(duelRed, item)
@@ -362,10 +377,21 @@ export function LeaderboardPanel({
 
               <div>
                 <div className="leader-name-line">
+                  {badge && isDuplicateModelLabel && (
+                    <i className={`family-dot family-${badge.family}`} aria-hidden="true" />
+                  )}
                   <b>{item.playerName}</b>
-                  {badge && (
+                  {badge && !isDuplicateModelLabel && (
                     <em className={`model-chip family-${badge.family}`} title={badgeText}>
                       {badgeText}
+                    </em>
+                  )}
+                  {effortText && (
+                    <em
+                      className={`effort-chip ${classifyEffortTone(effortText)}`}
+                      title={`${copy.effortLabel}: ${effortText}`}
+                    >
+                      {effortText}
                     </em>
                   )}
                 </div>
