@@ -1,4 +1,13 @@
-import type { D1Database, D1PreparedStatement, Env, ExecutionContext } from './env.d.ts';
+import type { D1Database, D1PreparedStatement, Env, ExecutionContext, WorkerRequest } from './env.d.ts';
+import {
+  AnalyticsValidationError,
+  extractCountryFromRequest,
+  getAdminStats,
+  parseStatsRange,
+  parseTzOffsetMinutes,
+  recordAnalyticsEvent,
+  validateAnalyticsEventPayload,
+} from './analytics';
 
 interface LeaderboardRow {
   rank: number;
@@ -264,6 +273,27 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       return jsonResponse({ ok: false, isAdmin: false, error: 'Invalid admin passcode' }, 401);
     }
     return jsonResponse({ ok: true, isAdmin: true });
+  }
+
+  if (method === 'POST' && path === '/api/analytics/event') {
+    if (await isAdminRequest(request, env)) {
+      return jsonResponse({ ok: true, ignored: true }, 200);
+    }
+    const rawBody = await readBoundedJson<unknown>(request);
+    const country = extractCountryFromRequest(request as WorkerRequest);
+    const event = validateAnalyticsEventPayload(rawBody, country);
+    await recordAnalyticsEvent(env.DB, ctx, event);
+    return jsonResponse({ ok: true }, 202);
+  }
+
+  if (method === 'GET' && path === '/api/admin/stats') {
+    if (!(await isAdminRequest(request, env))) {
+      return jsonResponse({ error: 'Only admin can view site analytics' }, 403);
+    }
+    const range = parseStatsRange(url.searchParams.get('range'));
+    const tzOffset = parseTzOffsetMinutes(url.searchParams.get('tzOffset'));
+    const stats = await getAdminStats(env.DB, range, tzOffset);
+    return jsonResponse(stats, 200);
   }
 
   if (method === 'GET' && path === '/api/leaderboard') {
@@ -543,6 +573,9 @@ export default {
       } catch (error) {
         if (error instanceof HttpError) {
           return jsonResponse({ error: error.message }, error.status);
+        }
+        if (error instanceof AnalyticsValidationError) {
+          return jsonResponse({ error: error.message }, 400);
         }
         const message = error instanceof Error ? error.message : 'Internal server error';
         console.error(JSON.stringify({ level: 'error', path: url.pathname, method: request.method, error: message }));

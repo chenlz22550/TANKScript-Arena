@@ -19,6 +19,12 @@ export interface ExecutionContext {
   passThroughOnException(): void;
 }
 
+export interface CfRequestProperties {
+  country?: string;
+}
+
+export type WorkerRequest = Request & { cf?: CfRequestProperties };
+
 export interface Env {
   DB: D1Database;
   ASSETS: AssetsFetcher;

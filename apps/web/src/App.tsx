@@ -16,13 +16,16 @@ import { GauntletModal } from './GauntletModal'
 import { MapHud } from './MapHud'
 import type { MapHudCopy } from './MapHud'
 import { TopBar } from './components/TopBar'
+import type { TopBarView } from './components/TopBar'
+import { AdminStatsView } from './components/AdminStatsView'
 import { ArenaStatusCard } from './components/ArenaStatusCard'
 import { LeaderboardPanel } from './components/LeaderboardPanel'
 import type { LeaderboardItem } from './components/LeaderboardPanel'
 import { WorkbenchView } from './components/workbench/WorkbenchView'
 import type { SampleScriptItem } from './components/workbench/WorkbenchView'
 import { useScriptLibrary } from './hooks/useScriptLibrary'
-import { classifyModelFamily, parseScriptMeta } from './scriptMeta'
+import { classifyModelFamily, parseScriptMeta, resolveLeaderboardModel } from './scriptMeta'
+import { trackFeatureUse, trackPageView, trackTargetEngage } from './analyticsClient'
 // Type-only import: the Three.js scene (and three itself) is loaded lazily in BattleCanvas3D.
 import type {
   BattleScene3D,
@@ -1022,7 +1025,7 @@ function App() {
   const library = useScriptLibrary()
   const script = library.activeDraft?.code ?? ''
 
-  const [activeView, setActiveView] = useState<'arena' | 'workbench'>('arena')
+  const [activeView, setActiveView] = useState<TopBarView>('arena')
   const [theater, setTheater] = useState(false)
   const [showTerrainGuide, setShowTerrainGuide] = useState(false)
   const [showDebugDrawer, setShowDebugDrawer] = useState(false)
@@ -1036,6 +1039,10 @@ function App() {
     }
   })
   const [isAdmin, setIsAdmin] = useState(false)
+  const [adminCheckDone, setAdminCheckDone] = useState(() => !adminToken)
+  const isAdminRef = useRef(isAdmin)
+  isAdminRef.current = isAdmin
+  const pageViewTrackedRef = useRef(false)
   const [adminModalOpen, setAdminModalOpen] = useState(false)
   const [adminInput, setAdminInput] = useState('')
   const [leagueModalOpen, setLeagueModalOpen] = useState(false)
@@ -1263,24 +1270,50 @@ function App() {
   useEffect(() => {
     if (!adminToken) {
       setIsAdmin(false)
+      setAdminCheckDone(true)
       return
     }
+    let cancelled = false
     fetch('/api/admin/status', { headers: { 'x-admin-token': adminToken } })
       .then(res => (res.ok ? res.json() : { isAdmin: false }))
       .then((data: { isAdmin?: boolean }) => {
-        if (data.isAdmin) setIsAdmin(true)
-        else {
-          setIsAdmin(false)
-          setAdminToken('')
+        if (cancelled) return
+        if (data.isAdmin) {
+          setIsAdmin(true)
+          setAdminCheckDone(true)
+        } else {
           try {
             window.sessionStorage.removeItem('tankscript-admin-token')
           } catch {
             /* ignore */
           }
+          setIsAdmin(false)
+          setAdminToken('')
+          setAdminCheckDone(true)
         }
       })
-      .catch(() => setIsAdmin(false))
+      .catch(() => {
+        if (cancelled) return
+        setIsAdmin(false)
+        setAdminCheckDone(true)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [adminToken])
+
+  useEffect(() => {
+    if (!isAdmin && activeView === 'stats') {
+      setActiveView('arena')
+    }
+  }, [isAdmin, activeView])
+
+  useEffect(() => {
+    if (!adminCheckDone || pageViewTrackedRef.current) return
+    pageViewTrackedRef.current = true
+    if (isAdmin) return
+    trackPageView({ language: languageRef.current, isAdmin: false })
+  }, [adminCheckDone, isAdmin])
 
   // 3D simulation loop
   useEffect(() => {
@@ -1524,8 +1557,18 @@ function App() {
     return resetBattle()
   }, [resetBattle])
 
+  const manualRestartMatch = useCallback(() => {
+    if (!restartCurrentMatch()) return false
+    trackFeatureUse(runMode === 'headless' ? 'battle_headless' : 'battle_3d', {
+      language: languageRef.current,
+      isAdmin: isAdminRef.current,
+    })
+    return true
+  }, [restartCurrentMatch, runMode])
+
   const enterHeadlessMode = useCallback(
     (restart = false, forceWorkbench = false) => {
+      const switchedFromNonHeadless = runMode !== 'headless'
       setRunMode('headless')
       setActiveView('arena')
       setCountdown(null)
@@ -1536,9 +1579,14 @@ function App() {
       }
       if (!forceWorkbench && spectatorDuelRef.current) {
         if (restart || !matchStarted || outcome) {
-          resetBattle(undefined, undefined, undefined, undefined, { preserveDuel: true })
-        } else if (!running) {
-          setRunning(true)
+          if (resetBattle(undefined, undefined, undefined, undefined, { preserveDuel: true })) {
+            trackFeatureUse('battle_headless', { language: languageRef.current, isAdmin: isAdminRef.current })
+          }
+        } else {
+          if (!running) setRunning(true)
+          if (switchedFromNonHeadless) {
+            trackFeatureUse('battle_headless', { language: languageRef.current, isAdmin: isAdminRef.current })
+          }
         }
         return
       }
@@ -1547,12 +1595,17 @@ function App() {
         return
       }
       if (restart || !matchStarted || outcome || script !== appliedScript) {
-        resetBattle()
-      } else if (!running) {
-        setRunning(true)
+        if (resetBattle()) {
+          trackFeatureUse('battle_headless', { language: languageRef.current, isAdmin: isAdminRef.current })
+        }
+      } else {
+        if (!running) setRunning(true)
+        if (switchedFromNonHeadless) {
+          trackFeatureUse('battle_headless', { language: languageRef.current, isAdmin: isAdminRef.current })
+        }
       }
     },
-    [appliedScript, matchStarted, notifyNeedScript, outcome, resetBattle, running, script],
+    [appliedScript, matchStarted, notifyNeedScript, outcome, resetBattle, runMode, running, script],
   )
 
   const enter3dMode = useCallback(() => {
@@ -1562,11 +1615,11 @@ function App() {
 
   const togglePlayPause = useCallback(() => {
     if (!matchStarted) {
-      if (restartCurrentMatch()) showToast(text.battleStarted, 1800)
+      if (manualRestartMatch()) showToast(text.battleStarted, 1800)
       return
     }
     setRunning(value => !value)
-  }, [matchStarted, restartCurrentMatch, showToast, text.battleStarted])
+  }, [manualRestartMatch, matchStarted, showToast, text.battleStarted])
 
   // Auto-next countdown for non-challenge matches
   useEffect(() => {
@@ -1584,14 +1637,21 @@ function App() {
     setReportOpen(false)
   }
 
-  const handleSelectView = useCallback((view: 'arena' | 'workbench') => {
-    setLeagueModalOpen(false)
-    if (view === 'workbench') {
-      setRunning(false)
-      setCountdown(null)
-    }
-    setActiveView(view)
-  }, [])
+  const handleSelectView = useCallback(
+    (view: TopBarView) => {
+      if (view === 'stats' && !isAdminRef.current) return
+      setLeagueModalOpen(false)
+      if (view !== 'arena') {
+        setRunning(false)
+        setCountdown(null)
+      }
+      if (view === 'workbench' && activeView !== 'workbench') {
+        trackFeatureUse('workbench', { language: languageRef.current, isAdmin: isAdminRef.current })
+      }
+      setActiveView(view)
+    },
+    [activeView],
+  )
 
   const chooseSampleFromArena = useCallback(
     (name: string) => {
@@ -1620,6 +1680,10 @@ function App() {
       setCountdown(null)
       setReportOpen(false)
       if (resetBattle(code, undefined, name)) {
+        trackFeatureUse(mode === 'headless' ? 'battle_headless' : 'battle_3d', {
+          language: languageRef.current,
+          isAdmin: isAdminRef.current,
+        })
         showToast(text.battleStarted, 1800)
       }
     },
@@ -1638,6 +1702,7 @@ function App() {
       setRunning(false)
       setCountdown(null)
       setGauntletTarget({ code, name: meta.scriptName ?? name, model })
+      trackFeatureUse('gauntlet', { language: languageRef.current, isAdmin: isAdminRef.current })
     },
     [notifyNeedScript, text.officialModel],
   )
@@ -1669,7 +1734,17 @@ function App() {
     }
     setOpponentScript(blueSource)
     const blueLabel = `#${item.rank} ${item.playerName} · ${item.scriptName}`
-    resetBattle(script, blueSource, undefined, blueLabel)
+    if (resetBattle(script, blueSource, undefined, blueLabel)) {
+      trackFeatureUse('challenge', { language: languageRef.current, isAdmin: isAdminRef.current })
+      trackTargetEngage({
+        engageKind: 'challenge',
+        targetId: item.id ?? `rank-${item.rank}`,
+        targetLabel: `${item.playerName} · ${item.scriptName}`,
+        modelName: resolveLeaderboardModel(item)?.label ?? item.modelName ?? '',
+        language: languageRef.current,
+        isAdmin: isAdminRef.current,
+      })
+    }
   }
 
   const clearChallenge = useCallback(() => {
@@ -1695,6 +1770,7 @@ function App() {
       }
       setAdminToken(token)
       setIsAdmin(true)
+      setAdminCheckDone(true)
       setAdminModalOpen(false)
       setAdminInput('')
       try {
@@ -1717,6 +1793,7 @@ function App() {
   const logoutAdmin = () => {
     setIsAdmin(false)
     setAdminToken('')
+    setActiveView(prev => (prev === 'stats' ? 'arena' : prev))
     setChallengeResult(false)
     setLeagueModalOpen(false)
     setDeleteTarget(null)
@@ -1764,7 +1841,9 @@ function App() {
         redDate: red.generatedDate ?? null,
       }
       setIsSpectatorDuel(true)
-      resetBattle(red.scriptCode, blue.scriptCode, redLabel, blueLabel, { preserveDuel: true })
+      if (resetBattle(red.scriptCode, blue.scriptCode, redLabel, blueLabel, { preserveDuel: true })) {
+        trackFeatureUse('battle_3d', { language: languageRef.current, isAdmin: isAdminRef.current })
+      }
     },
     [resetBattle],
   )
@@ -1805,7 +1884,20 @@ function App() {
         redDate: duelRed.generatedDate ?? null,
       }
       setIsSpectatorDuel(true)
-      resetBattle(redCode, blueCode, redLabel, blueLabel, { preserveDuel: true })
+      if (resetBattle(redCode, blueCode, redLabel, blueLabel, { preserveDuel: true })) {
+        trackFeatureUse('duel', { language: languageRef.current, isAdmin: isAdminRef.current })
+        const targets = sameEntry ? [duelRed] : [duelRed, duelBlue]
+        for (const target of targets) {
+          trackTargetEngage({
+            engageKind: 'duel',
+            targetId: target.id ?? `rank-${target.rank}`,
+            targetLabel: `${target.playerName} · ${target.scriptName}`,
+            modelName: resolveLeaderboardModel(target)?.label ?? target.modelName ?? '',
+            language: languageRef.current,
+            isAdmin: isAdminRef.current,
+          })
+        }
+      }
       showToast(
         text.duel.started
           .replace('{red}', `#${duelRed.rank} ${duelRed.playerName}`)
@@ -2093,7 +2185,7 @@ function App() {
                   <button
                     type="button"
                     className="icon-button"
-                    onClick={() => restartCurrentMatch()}
+                    onClick={() => manualRestartMatch()}
                     title={text.resetMatchTip}
                     aria-label={text.resetMatchTip}
                   >
@@ -2181,7 +2273,13 @@ function App() {
                               type="button"
                               className="accent"
                               onClick={() => {
-                                if (resetBattle()) showToast(text.battleStarted, 1800)
+                                if (resetBattle()) {
+                                  trackFeatureUse('battle_3d', {
+                                    language: languageRef.current,
+                                    isAdmin: isAdminRef.current,
+                                  })
+                                  showToast(text.battleStarted, 1800)
+                                }
                               }}
                             >
                               {text.startBattle}
@@ -2209,7 +2307,7 @@ function App() {
                         isAdmin={isAdmin}
                         guestWinHint={text.admin.guestWinHint}
                         countdown={countdown}
-                        onNext={() => restartCurrentMatch()}
+                        onNext={() => manualRestartMatch()}
                         onRechallenge={() => challenge && challengeRank(challenge)}
                         onReview={stayAndReview}
                       />
@@ -2223,7 +2321,7 @@ function App() {
                         <button
                           type="button"
                           className="accent"
-                          onClick={() => (challenge ? challengeRank(challenge) : restartCurrentMatch())}
+                          onClick={() => (challenge ? challengeRank(challenge) : manualRestartMatch())}
                         >
                           {challenge ? text.report.rechallenge : text.report.restart}
                         </button>
@@ -2258,7 +2356,7 @@ function App() {
                     guestWinHint={text.admin.guestWinHint}
                     onStart={() => enterHeadlessMode(true)}
                     onToggleRun={togglePlayPause}
-                    onRerun={() => (challenge ? challengeRank(challenge) : restartCurrentMatch())}
+                    onRerun={() => (challenge ? challengeRank(challenge) : manualRestartMatch())}
                     onSwitch3d={enter3dMode}
                     onOpenClaim={() => setChallengeResult(true)}
                   />
@@ -2330,7 +2428,13 @@ function App() {
                 onOpenWorkbench={() => handleSelectView('workbench')}
                 onStartBattle={() => {
                   setRunMode('3d')
-                  if (resetBattle()) showToast(text.battleStarted, 1800)
+                  if (resetBattle()) {
+                    trackFeatureUse('battle_3d', {
+                      language: languageRef.current,
+                      isAdmin: isAdminRef.current,
+                    })
+                    showToast(text.battleStarted, 1800)
+                  }
                 }}
                 onFastRun={() => enterHeadlessMode(true, true)}
                 onSelectSample={chooseSampleFromArena}
@@ -2370,6 +2474,8 @@ function App() {
             </aside>
           )}
         </main>
+      ) : activeView === 'stats' && isAdmin ? (
+        <AdminStatsView language={language} adminToken={adminToken} />
       ) : (
         <WorkbenchView
           language={language}

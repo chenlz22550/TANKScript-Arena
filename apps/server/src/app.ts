@@ -1,6 +1,12 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
+import {
+  AnalyticsValidationError,
+  normalizeCountryCode,
+  parseAdminStatsQuery,
+  validateAnalyticsEventPayload,
+} from './analytics.js';
 import { LeaderboardDatabase } from './db.js';
 import type { SubmitPayload } from './types.js';
 
@@ -104,6 +110,36 @@ export function createApp(db = new LeaderboardDatabase(), options: AppOptions = 
     }
     return res.json({ ok: true, isAdmin: true });
   });
+  app.post('/api/analytics/event', (req, res) => {
+    if (isAdminRequest(req)) {
+      return res.status(200).json({ ok: true, ignored: true });
+    }
+    try {
+      const event = validateAnalyticsEventPayload(req.body);
+      const country = normalizeCountryCode(req.header('cf-ipcountry'));
+      db.recordAnalyticsEvent(event, { country, nowMs: now() });
+      return res.status(202).json({ ok: true });
+    } catch (error) {
+      if (error instanceof AnalyticsValidationError) {
+        return res.status(error.status).json({ error: error.message });
+      }
+      throw error;
+    }
+  });
+  app.get('/api/admin/stats', (req, res) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ error: 'Only admin can view analytics statistics' });
+    }
+    try {
+      const { range, tzOffset } = parseAdminStatsQuery(req.query.range, req.query.tzOffset);
+      return res.json(db.getAdminStats(range, tzOffset, now()));
+    } catch (error) {
+      if (error instanceof AnalyticsValidationError) {
+        return res.status(error.status).json({ error: error.message });
+      }
+      throw error;
+    }
+  });
   app.get('/api/leaderboard', (_req, res) => res.json(db.list()));
   app.get('/api/leaderboard/league-scripts', (req, res) => {
     if (!isAdminRequest(req)) return res.status(403).json({ error: 'Only admin can run league tournaments' });
@@ -173,7 +209,13 @@ export function createApp(db = new LeaderboardDatabase(), options: AppOptions = 
     }
   });
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    return res.status(500).json({ error: error instanceof Error ? error.message : 'Internal server error' });
+    const errStatus = typeof (error as { status?: unknown })?.status === 'number'
+      ? (error as { status: number }).status
+      : typeof (error as { statusCode?: unknown })?.statusCode === 'number'
+        ? (error as { statusCode: number }).statusCode
+        : 500;
+    const status = errStatus >= 400 && errStatus < 600 ? errStatus : 500;
+    return res.status(status).json({ error: error instanceof Error ? error.message : 'Internal server error' });
   });
   return app;
 }

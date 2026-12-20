@@ -1,7 +1,16 @@
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
+import { AnalyticsStore, initAnalyticsSchema } from './analytics.js';
 import { officialSeedScripts } from './seedScripts.js';
-import type { ChallengeScript, LeaderboardEntry, LeagueApplyPayload, SubmitPayload } from './types.js';
+import type {
+  AdminStatsResponse,
+  AnalyticsRange,
+  ChallengeScript,
+  LeaderboardEntry,
+  LeagueApplyPayload,
+  NormalizedAnalyticsEvent,
+  SubmitPayload,
+} from './types.js';
 
 export interface DatabaseOptions {
   filename?: string;
@@ -10,6 +19,7 @@ export interface DatabaseOptions {
 
 export class LeaderboardDatabase {
   readonly db: Database.Database;
+  readonly analytics: AnalyticsStore;
 
   constructor(options: DatabaseOptions = {}) {
     this.db = new Database(options.filename ?? ':memory:');
@@ -39,7 +49,21 @@ export class LeaderboardDatabase {
     if (!cols.has('thinking_effort')) this.db.exec(`ALTER TABLE leaderboard ADD COLUMN thinking_effort TEXT NOT NULL DEFAULT ''`);
     if (!cols.has('generated_date')) this.db.exec(`ALTER TABLE leaderboard ADD COLUMN generated_date TEXT NOT NULL DEFAULT ''`);
     if (!cols.has('league_points')) this.db.exec(`ALTER TABLE leaderboard ADD COLUMN league_points REAL DEFAULT NULL`);
+    initAnalyticsSchema(this.db);
+    this.analytics = new AnalyticsStore(this.db);
     if (options.seed !== false) this.seedIfEmpty();
+  }
+
+  recordAnalyticsEvent(event: NormalizedAnalyticsEvent, context: { country: string; nowMs?: number }): void {
+    this.analytics.recordEvent(event, context);
+  }
+
+  getAdminStats(range: AnalyticsRange, tzOffset: number, nowMs?: number): AdminStatsResponse {
+    return this.analytics.getAdminStats(range, tzOffset, nowMs);
+  }
+
+  pruneOldAnalyticsEvents(nowMs?: number): number {
+    return this.analytics.pruneOldAnalyticsEvents(nowMs);
   }
 
   close() {

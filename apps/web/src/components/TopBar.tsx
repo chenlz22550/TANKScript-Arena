@@ -1,4 +1,4 @@
-export type TopBarView = 'arena' | 'workbench'
+export type TopBarView = 'arena' | 'workbench' | 'stats'
 export type TopBarLanguage = 'zh' | 'en'
 
 export interface TopBarProps {
@@ -17,6 +17,7 @@ const TOPBAR_COPY = {
   zh: {
     arena: '战场观战',
     workbench: '脚本工作台',
+    stats: '📊 数据统计',
     league: '🏆 一键联赛',
     online: '在线',
     offline: '离线',
@@ -30,6 +31,7 @@ const TOPBAR_COPY = {
   en: {
     arena: 'Battlefield',
     workbench: 'AI Script Lab',
+    stats: '📊 Analytics',
     league: '🏆 League',
     online: 'Online',
     offline: 'Offline',
@@ -80,14 +82,24 @@ export function TopBar({
           {copy.workbench}
         </button>
         {isAdmin && (
-          <button
-            type="button"
-            className={leagueModalOpen ? 'active' : ''}
-            onClick={onOpenLeague}
-            title={copy.league}
-          >
-            {copy.league}
-          </button>
+          <>
+            <button
+              type="button"
+              className={activeView === 'stats' && !leagueModalOpen ? 'active' : ''}
+              onClick={() => onSelectView('stats')}
+              title={copy.stats}
+            >
+              {copy.stats}
+            </button>
+            <button
+              type="button"
+              className={leagueModalOpen ? 'active' : ''}
+              onClick={onOpenLeague}
+              title={copy.league}
+            >
+              {copy.league}
+            </button>
+          </>
         )}
       </nav>
 
