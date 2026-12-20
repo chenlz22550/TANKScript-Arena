@@ -35,34 +35,34 @@ git clone https://github.com/chenlz22550/TANKScript-Arena.git
 cd TANKScript-Arena
 npm install
 
-# 2. 配置环境变量（可选：仅当需要管理员改榜/联赛功能时设置 ADMIN_TOKEN）
-cp .env.example .env
+# 2. 配置本地 Worker 密钥（可选：仅当需要管理员改榜/审核/联赛功能时设置 ADMIN_TOKEN）
+cp .env.example .dev.vars
 
-# 3. 构建引擎与服务并运行测试
+# 3. 构建全部工作区并运行测试
 npm run build
 npm test
 
-# 4. 同时启动前后端开发服务
+# 4. 同时启动 Cloudflare Worker 本地开发服务与 Vite 前端开发服务
 npm run dev
 ```
 
 启动后访问：
-- 前端界面：`http://localhost:5173`
-- 后端 API：`http://localhost:8787`
+- 前端界面：`http://localhost:5173`（`/api/*` 自动代理至本地 Worker）
+- 后端 Worker API：`http://localhost:8787`
 
 ---
 
 ## 环境变量与管理员模式
 
-服务端启动时会自动加载项目根目录或 `apps/server/` 下的 `.env` 文件（不会覆盖已设置的系统环境变量）：
+后端统一基于 Cloudflare Workers（`apps/worker`）+ D1 运行。本地开发通过 `.dev.vars`（生产环境通过 Worker Secrets）配置以下密钥：
 
 | 变量名 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `PORT` | `8787` | 后端 HTTP 监听端口 |
-| `DATABASE_FILE` | `./tankscript.sqlite` | SQLite 数据库文件路径（相对 `apps/server` 运行目录） |
-| `ADMIN_TOKEN` | *（空，默认关闭）* | 管理员口令。**必须通过环境变量或 `.env` 配置**，留空时管理员模式默认禁用 |
+| `ADMIN_TOKEN` | *（空，默认关闭）* | 管理员口令。**必须通过 `.dev.vars` 或 Worker Secret 配置**，留空时管理员模式默认禁用 |
+| `TURNSTILE_SECRET` | *（空）* | Cloudflare Turnstile 服务端校验密钥（生产环境用于匿名投稿防刷） |
+| `ANON_COOKIE_SECRET` | *（空）* | 匿名身份 Cookie（`tank_anon`）的 HMAC 签名密钥 |
 
-> **如何进入管理员模式**：游客可自由测试脚本、挑战天梯与运行前 20 名试炼；管理员可通过在地址栏追加 `#admin` 或按快捷键 `Cmd/Ctrl + Shift + A` 唤出验证窗口，输入 `ADMIN_TOKEN` 后解锁留榜、调整排序、删除选手与一键联赛功能。
+> **如何进入管理员模式**：游客可自由测试脚本、挑战天梯与运行前 20 名试炼；管理员可通过在地址栏追加 `#admin` 或按快捷键 `Cmd/Ctrl + Shift + A` 唤出验证窗口，输入 `ADMIN_TOKEN` 后解锁留榜、审核队列、调整排序、删除选手、数据统计与一键联赛功能。
 
 ---
 
@@ -70,22 +70,24 @@ npm run dev
 
 ```text
 TANKScript-Arena/
-├── packages/engine/   # 无 DOM 依赖的确定性对战引擎（地图、地形、弹道、迷雾、兵种、联赛积分、内置脚本）
-├── apps/server/       # 本地开发用 Express + better-sqlite3 天梯排行榜服务
-├── apps/worker/       # Cloudflare Workers + D1 边缘部署版服务端与 schema/seed 脚本
-├── apps/web/          # Vite + React + Three.js 3D 战场、独立三区脚本工作台与试炼/联赛 UI
+├── packages/engine/     # 无 DOM 依赖的确定性对战引擎（地图、地形、弹道、迷雾、兵种、联赛积分、内置脚本）
+├── packages/shared/     # 跨端共享 API DTO 类型、校验逻辑、常量与官方种子脚本数据源
+├── apps/worker/         # Cloudflare Workers (Hono) + D1 唯一后端、增量 SQL 迁移与全路由集成测试
+├── apps/web/            # Vite + React + Three.js 3D 战场、统一沙箱 Worker、独立三区脚本工作台与试炼/联赛 UI
 ├── cloudflare.config.ts # Cloudflare CLI (`cf`) Workers + Static Assets + D1 配置
-├── assets/            # 美术纹理、坦克序列帧与资源清单
-└── arena-lab/         # 示例大模型战术脚本参考
+├── assets/              # 美术纹理、坦克序列帧与资源清单
+└── arena-lab/           # 示例大模型战术脚本参考
 ```
 
 常用根命令：
 
 ```bash
-npm run dev         # 并发启动前后端开发服务
-npm run build       # 构建 engine / server / web
-npm run typecheck   # 全仓 TypeScript 类型检查
-npm test            # 运行 engine 与 server 单元测试
+npm run dev             # 并发启动 Cloudflare Worker (cf dev) 与 Vite 前端开发服务
+npm run build           # 按依赖顺序构建 engine / shared / web / worker
+npm run typecheck       # 全仓 TypeScript 类型检查
+npm test                # 运行 engine / shared / web / worker 全部单元测试与集成测试
+npm run db:seed:sql     # 从 @tankscript/shared 生成 D1 种子 SQL（apps/worker/dist/seed.sql）
+npm run deploy:dry-run  # 离线校验 Worker 产物、静态资源与 D1 增量迁移清单
 ```
 
 ---
@@ -169,14 +171,16 @@ function onTick(state) {
 ```bash
 # 1. 构建前端、Worker 与种子 SQL
 npm run build
-node apps/worker/scripts/generate-seed-sql.mjs
+npm run db:seed:sql
 
-# 2. 创建 D1 数据库（将返回的数据库 ID 填入 cloudflare.config.ts），并导入表结构与种子数据
+# 2. 创建 D1 数据库（将返回的数据库 ID 填入 cloudflare.config.ts），并执行增量迁移与导入种子数据
 cf d1 create tankscript-arena-db
-# 使用 apps/worker/schema.sql 与 apps/worker/dist/seed.sql 初始化 D1 数据表
+# 部署脚本自动按序应用 apps/worker/migrations/*.sql（并记录于 schema_migrations），初始种子位于 apps/worker/dist/seed.sql
 
-# 3. 部署 Worker 与静态资源
-cf deploy
+# 3. 离线预检或正式部署 Worker 与静态资源
+npm run deploy:dry-run
+npm run deploy
+# 或使用 Cloudflare CLI：cf deploy
 
 # 4. 配置必需的 Worker Secrets（切勿写入代码或配置文件）
 npx wrangler secret put ADMIN_TOKEN --name tankscript-arena

@@ -14,7 +14,7 @@ export const SCRIPT_PROMPT = `# TANKScript Arena · AI 战术脚本接口文档�
 
 ## 0. 输出要求与测试纪律（必须遵守）
 - **允许使用项目代码做测试**：若当前环境可访问本项目代码或上述 GitHub 仓库（https://github.com/chenlz22550/TANKScript-Arena ），允许查阅并直接调用项目中的引擎模块（如 \`packages/engine/src/{types,commandSchema,fog,map,ballistics,engine}.ts\`、\`ArenaEngine\`、\`createInitialState\`、\`sanitizeScriptCommands\` 等）在本地运行无头模拟对战、验证语法与 Schema 校验、压测单 tick 耗时（确保 \`< 25ms\`），并可基于测试结果迭代优化；测试产生的临时文件请勿污染项目源码。
-- **严禁参考内置脚本（核心红线）**：禁止读取、搜索、借鉴或复用项目中任何内置 AI 脚本、官方阶梯脚本或排行榜选手脚本的源码（包括但不限于 \`packages/engine/src/scripts.ts\`、\`apps/server/src/featuredModelScripts.ts\`、\`apps/server/src/seedScripts.ts\`、\`apps/server/tankscript.sqlite\`、\`arena-lab/\` 以及工作区中其他已保存的战术脚本文件）。只允许将引擎用于运行测试，所有战术思路与代码必须严格基于本文档独立原创实现。
+- **严禁参考内置脚本（核心红线）**：禁止读取、搜索、借鉴或复用项目中任何内置 AI 脚本、官方阶梯脚本或排行榜选手脚本的源码（包括但不限于 \`packages/engine/src/scripts.ts\`、\`packages/shared/src/featuredModelScripts.ts\`、\`packages/shared/src/seedScripts.ts\`、\`apps/worker/dist/seed.sql\`、\`arena-lab/\` 以及工作区中其他已保存的战术脚本文件）。只允许将引擎用于运行测试，所有战术思路与代码必须严格基于本文档独立原创实现。
 - **必须在源码最顶部前四行声明你当前使用的真实模型名称、思考强度、脚本生成日期和本脚本名称**（系统会自动解析并在工作台、战场 HUD 与排行榜中展示；请填真实信息，不要保留尖括号占位符或示例字样）：
   \`\`\`js
   // @model <你当前使用的真实模型名称，例如 GPT-5 / Claude 3.7 Sonnet / DeepSeek-R1 / Grok-3 / Gemini 2.5 Pro>
