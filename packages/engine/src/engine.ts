@@ -1,4 +1,4 @@
-import { BASE_POSITIONS, createMap, createResourceNodes, getTerrainAt, isPassable, MAP_SIZE, tileIndex } from './map.js';
+import { BASE_POSITIONS, createMap, createResourceNodes, getTerrainAt, isPassable, MAP_SIZE } from './map.js';
 import { BASE_INCOME_PER_SEC, canTeamSeeUnit, FogOfWar, STRATEGIC_CHARGE_THRESHOLD, UNIT_CAP, enemyNearNode } from './fog.js';
 import { CAPTURE_WEIGHT, HQ_DAMAGE_MULTIPLIER, MATCHUPS, TERRAIN_CONFIGS, UNIT_CONFIGS } from './types.js';
 import type { ActionCommand, ArenaState, AttackEvent, EndReason, FireCommand, MatchPhase, MatchResult, ProjectileState, ResourceNode, ScriptCommands, Team, TeamCombatStats, UnitState, UnitType, WeaponType } from './types.js';

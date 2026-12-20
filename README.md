@@ -85,6 +85,8 @@ TANKScript-Arena/
 npm run dev             # 并发启动 Cloudflare Worker (cf dev) 与 Vite 前端开发服务
 npm run build           # 按依赖顺序构建 engine / shared / web / worker
 npm run typecheck       # 全仓 TypeScript 类型检查
+npm run lint            # 使用 Biome 运行全仓代码规范检查
+npm run format          # 使用 Biome 格式化代码
 npm test                # 运行 engine / shared / web / worker 全部单元测试与集成测试
 npm run db:seed:sql     # 从 @tankscript/shared 生成 D1 种子 SQL（apps/worker/dist/seed.sql）
 npm run deploy:dry-run  # 离线校验 Worker 产物、静态资源与 D1 增量迁移清单

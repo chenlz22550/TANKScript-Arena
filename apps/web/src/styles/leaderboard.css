@@ -285,10 +285,10 @@
 /* Model family pills */
 .model-pill,
 .model-chip {
-  font-style: normal;
   padding: 1px 6px;
   border-radius: 3px;
   font: 700 11px var(--mono);
+  font-style: normal;
   letter-spacing: .02em;
   border: 1px solid;
   white-space: nowrap;
@@ -318,13 +318,13 @@
 }
 
 .effort-chip {
-  font-style: normal;
   padding: 1px 6px;
   border-radius: 3px;
   border: 1px solid var(--line);
   background: rgba(218, 182, 128, .08);
   color: var(--text-2);
   font: 700 10px/1.3 var(--mono);
+  font-style: normal;
   letter-spacing: .03em;
   text-transform: lowercase;
   white-space: nowrap;

@@ -56,7 +56,6 @@ export class BattleScene3D {
   private attackEffects = new Map<string, { group: THREE.Group; attack: SceneAttack; born: number; lastSmokeAt: number }>()
   private projectiles = new Map<string, { group: THREE.Group; target: THREE.Vector3; marker: THREE.Mesh | null; data: SceneProjectile; lastSmokeAt: number }>()
   private transientEffects: Array<{ group: THREE.Object3D; born: number; durationMs: number; onUpdate: (p: number) => void }> = []
-  private disposables: THREE.Object3D[] = []
   /** Delayed one-shot effects (HQ chain explosions). */
   private scheduled: Array<{ at: number; run: () => void }> = []
   private raf = 0
@@ -94,7 +93,7 @@ export class BattleScene3D {
   private publishCamera() { window.dispatchEvent(new CustomEvent('arena-camera-target', { detail: { x: this.target.x + HALF, y: this.target.z + HALF } })) }
   private bindControls() { const canvas = this.renderer.domElement; canvas.addEventListener('pointerdown', event => { canvas.setPointerCapture(event.pointerId); this.pointer = { x: event.clientX, y: event.clientY, panX: this.target.x, panZ: this.target.z } }); canvas.addEventListener('pointermove', event => { if (!this.pointer) return; const dx = event.clientX - this.pointer.x, dy = event.clientY - this.pointer.y; this.target.x = this.pointer.panX - dx * this.zoom * .09; this.target.z = this.pointer.panZ - dy * this.zoom * .09; this.publishCamera() }); canvas.addEventListener('pointerup', () => { this.pointer = null }); canvas.addEventListener('wheel', event => { event.preventDefault(); this.zoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, this.zoom * (event.deltaY < 0 ? .9 : 1.1))); this.props.onZoom?.(2.2 / this.zoom) }, { passive: false }); window.addEventListener('arena-camera-jump', this.jumpHandler) }
   private jumpHandler = (event: Event) => { const detail = (event as CustomEvent<{ x: number; y: number }>).detail; if (detail) { this.target.x = detail.x - HALF; this.target.z = detail.y - HALF; this.publishCamera() } }
-  private updateCamera() { const tilt = this.view === 'top' ? .06 : 1; const distance = 92 * this.zoom; this.camera.position.set(this.target.x, this.view === 'top' ? distance : distance * .82, this.target.z + (this.view === 'top' ? .001 : distance * .56)); this.camera.lookAt(this.target.x, 0, this.target.z); this.camera.updateProjectionMatrix() }
+  private updateCamera() { const distance = 92 * this.zoom; this.camera.position.set(this.target.x, this.view === 'top' ? distance : distance * .82, this.target.z + (this.view === 'top' ? .001 : distance * .56)); this.camera.lookAt(this.target.x, 0, this.target.z); this.camera.updateProjectionMatrix() }
   resize() { const rect = this.host.getBoundingClientRect(); this.renderer.setSize(Math.max(1, rect.width), Math.max(1, rect.height), false); this.camera.aspect = Math.max(1, rect.width) / Math.max(1, rect.height); this.camera.updateProjectionMatrix() }
   update(props: SceneProps) {
     this.props = props; this.view = props.view; this.syncUnits(props); this.syncBases(props); this.syncNodes(props); this.syncFog(props); this.syncProjectiles(props)

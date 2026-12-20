@@ -2,7 +2,10 @@
   "name": "tankscript-arena",
   "version": "0.1.0",
   "private": true,
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "concurrently \"npm:dev:worker\" \"npm:dev:web\"",
     "dev:worker": "npx cf dev",
@@ -22,11 +25,14 @@
     "typecheck:shared": "npm --workspace packages/shared run typecheck",
     "typecheck:web": "npm --workspace apps/web run typecheck",
     "typecheck:worker": "npm --workspace apps/worker run typecheck",
+    "lint": "biome lint",
+    "format": "biome format --write",
     "db:seed:sql": "node apps/worker/scripts/generate-seed-sql.mjs",
     "deploy": "node apps/worker/scripts/deploy.mjs",
     "deploy:dry-run": "node apps/worker/scripts/deploy.mjs --dry-run"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@types/node": "^22.10.0",
     "concurrently": "^9.1.2",
     "typescript": "^5.7.2",

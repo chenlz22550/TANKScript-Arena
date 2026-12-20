@@ -885,7 +885,10 @@ describe('cover regressions from the physics review', () => {
       if (wall) near.push([x + 0.5, y + 0.5]);
     }
     let seed = 20261220;
-    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
     const tally = { blocked: 0, leaks: 0 };
     for (const [type, highArc] of [['medium', false], ['medium', true], ['heavy', false]] as Array<[UnitType, boolean]>) {
       for (let k = 0, shots = 0; k < 2000 && shots < 250; k++) {
