@@ -5,6 +5,7 @@ import {
   assertNoDynamicImport,
   blocked,
   compileSandboxedScript,
+  lockDownFunctionConstructors,
   lockDownGlobals,
 } from '../sandbox';
 
@@ -99,7 +100,24 @@ describe('assertNoDynamicImport', () => {
     expect(() => assertNoDynamicImport('const u = import\n.meta;')).toThrow(/import\.meta/);
   });
 
-  it('prevents regex, division, and HTML-comment bypasses', () => {
+  it('prevents spread operator (...), control-flow regex, division, and HTML-comment bypasses', () => {
+    // Spread operator `...` must not be confused with member-access `.`
+    expect(() => assertNoDynamicImport(`const o = { ...import("evil.js") };`)).toThrow(/动态 import\(\)/);
+    expect(() => assertNoDynamicImport(`const a = [...import("evil.js")];`)).toThrow(/动态 import\(\)/);
+    expect(() => assertNoDynamicImport(`fn(...import("evil.js"));`)).toThrow(/动态 import\(\)/);
+    expect(() => assertNoDynamicImport(`const m = { ...import.meta };`)).toThrow(/import\.meta/);
+
+    // Control-flow parentheses followed by regex literal containing quotes
+    expect(() => assertNoDynamicImport(`if (true) /'/; import('evil.js'); // '`)).toThrow(/动态 import\(\)/);
+    expect(() => assertNoDynamicImport(`if ((true)) /'/; import('evil.js'); // '`)).toThrow(/动态 import\(\)/);
+    expect(() => assertNoDynamicImport(`while (false) /'/; import('evil.js'); // '`)).toThrow(/动态 import\(\)/);
+    expect(() => assertNoDynamicImport(`for (;false;) /'/; import('evil.js'); // '`)).toThrow(/动态 import\(\)/);
+    expect(() => assertNoDynamicImport(`with (x) /'/; import('evil.js'); // '`)).toThrow(/动态 import\(\)/);
+
+    // Grouping parentheses followed by division (not regex)
+    expect(() => assertNoDynamicImport(`const v = (a + b) / 2; import('evil.js') / 3;`)).toThrow(/动态 import\(\)/);
+
+    // Regex, block vs object literal, increment/decrement, arrow, and Annex B HTML comments
     expect(() => assertNoDynamicImport(`const r = /'/; import('evil.js'); // '`)).toThrow(/动态 import\(\)/);
     expect(() => assertNoDynamicImport(`if (true) {} /'/; import('evil.js'); // '`)).toThrow(/动态 import\(\)/);
     expect(() => assertNoDynamicImport(`const a = {} / 1; import('evil.js'); 1 / 2;`)).toThrow(/动态 import\(\)/);
@@ -117,6 +135,7 @@ describe('assertNoDynamicImport', () => {
       `const res = obj.import('safe'); const opt = obj?.import('safe');`,
       `const obj = { import: 123 };`,
       `const re1 = /import(foo)/g; const re2 = /[/]import(bar)/;`,
+      `if (true) /import(foo)/g.test('x');`,
       `const ratio = a / b / c;`,
     ];
     for (const code of safeSnippets) {
@@ -336,5 +355,45 @@ describe('lockDownGlobals', () => {
     expect(() => apis[2]()).toThrowError('importScripts is disabled inside TANKScript Arena sandbox');
     expect(() => apis[3]()).toThrowError('eval is disabled inside TANKScript Arena sandbox');
     expect(() => apis[4]()).toThrowError('Function is disabled inside TANKScript Arena sandbox');
+  });
+});
+
+describe('lockDownFunctionConstructors', () => {
+  it('locks .constructor on all provided function prototypes (including callable prototypes) and keeps compileSandboxedScript working', () => {
+    // Include both a callable object (like Function.prototype whose typeof is "function")
+    // and plain prototype objects (like AsyncFunction / GeneratorFunction / AsyncGeneratorFunction prototypes).
+    const fakeFunctionProto = Object.assign(function fakeFnProto() {}, { constructor: Function });
+    const fakeAsyncProto: Record<string, unknown> = { constructor: Function };
+    const fakeGeneratorProto: Record<string, unknown> = { constructor: Function };
+    const fakeAsyncGeneratorProto: Record<string, unknown> = { constructor: Function };
+
+    const prototypes = [
+      fakeFunctionProto,
+      fakeAsyncProto,
+      fakeGeneratorProto,
+      fakeAsyncGeneratorProto,
+    ];
+    lockDownFunctionConstructors(prototypes);
+
+    for (const proto of prototypes) {
+      const instance = Object.create(proto) as { constructor: () => unknown };
+      expect(typeof instance.constructor).toBe('function');
+      expect(() => instance.constructor()).toThrowError(
+        'Function is disabled inside TANKScript Arena sandbox',
+      );
+      expect(() => {
+        Object.defineProperty(proto, 'constructor', { value: Function });
+      }).toThrow(TypeError);
+    }
+
+    // Subsequent sandbox compilation and regular closures continue to work unaffected.
+    const compiled = compileSandboxedScript(`
+      function* seq() { yield 1; yield 2; }
+      const makeAdder = (a) => (b) => a + b;
+      self.onTick = () => ({ sum: makeAdder(3)(4), first: seq().next().value });
+    `);
+    expect(compiled.error).toBeUndefined();
+    expect(compiled.fn).toBeTypeOf('function');
+    expect(compiled.fn!(dummyState)).toEqual({ sum: 7, first: 1 });
   });
 });

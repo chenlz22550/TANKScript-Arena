@@ -2,7 +2,7 @@
 
 import { sanitizeScriptCommands } from '@tankscript/engine';
 import type { ScriptCommands, ScriptState } from '@tankscript/engine';
-import { compileSandboxedScript, lockDownGlobals } from './sandbox';
+import { compileSandboxedScript, lockDownFunctionConstructors, lockDownGlobals } from './sandbox';
 import type { TickFn } from './sandbox';
 
 type WorkerInput =
@@ -57,5 +57,6 @@ function handleMessage(event: MessageEvent<WorkerInput>) {
 
 workerScope.addEventListener('message', handleMessage);
 lockDownGlobals(workerScope);
+lockDownFunctionConstructors();
 
 export {};

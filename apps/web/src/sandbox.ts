@@ -39,17 +39,20 @@ export function blocked(name: string): () => never {
 
 const REGEX_PRECEDING_TOKENS = new Set([
   '', '(', '[', '{', ',', ';', ':', '?', '=', '!', '&', '|', '^', '~',
-  '+', '-', '*', '/', '%', '<', '>', '=>',
+  '+', '-', '*', '/', '%', '<', '>', '=>', '...',
   'return', 'case', 'throw', 'in', 'instanceof', 'typeof', 'void',
   'delete', 'new', 'yield', 'await', 'of', 'do', 'else',
+  'break', 'continue', 'debugger',
 ]);
 
 const OBJECT_BRACE_PRECEDING_TOKENS = new Set([
   '(', '[', ',', ':', '?', '=', '!', '&', '|', '^', '~',
-  '+', '-', '*', '/', '%', '<', '>',
+  '+', '-', '*', '/', '%', '<', '>', '...',
   'return', 'throw', 'yield', 'await', 'case', 'in', 'instanceof',
   'typeof', 'void', 'delete', 'new', 'of',
 ]);
+
+const CONTROL_PAREN_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
 
 function isLineTerminator(ch: string): boolean {
   return ch === '\n' || ch === '\r' || ch === '\u2028' || ch === '\u2029';
@@ -69,9 +72,11 @@ export function assertNoDynamicImport(code: string): void {
   let i = 0;
   let prevSignificant = '';
   let prevBraceWasBlock = true;
+  let prevParenWasControl = false;
   let lineStart = true;
   const templateBraceDepths: number[] = [];
   const braceIsBlockStack: boolean[] = [];
+  const parenIsControlStack: boolean[] = [];
 
   const isIdentStart = (ch: string) => /[A-Za-z_$]/.test(ch);
   const isIdentPart = (ch: string) => /[A-Za-z0-9_$]/.test(ch);
@@ -203,7 +208,8 @@ export function assertNoDynamicImport(code: string): void {
     if (ch === '/') {
       const canRegex =
         REGEX_PRECEDING_TOKENS.has(prevSignificant) ||
-        (prevSignificant === '}' && prevBraceWasBlock);
+        (prevSignificant === '}' && prevBraceWasBlock) ||
+        (prevSignificant === ')' && prevParenWasControl);
       if (canRegex) {
         const regexEnd = tryScanRegexLiteral(i);
         if (regexEnd !== null) {
@@ -275,7 +281,30 @@ export function assertNoDynamicImport(code: string): void {
       continue;
     }
 
-    // Multi-char operators that affect regex disambiguation (`=>`, `++`, `--`)
+    // Parenthesis tracking for control-flow statements (`if (...) /re/`, `while (...) /re/`, `for (...) /re/`, `with (...) /re/`)
+    if (ch === '(') {
+      parenIsControlStack.push(CONTROL_PAREN_KEYWORDS.has(prevSignificant));
+      prevSignificant = '(';
+      lineStart = false;
+      i += 1;
+      continue;
+    }
+
+    if (ch === ')') {
+      prevParenWasControl = parenIsControlStack.pop() ?? false;
+      prevSignificant = ')';
+      lineStart = false;
+      i += 1;
+      continue;
+    }
+
+    // Multi-char operators that affect property-access or regex disambiguation (`...`, `=>`, `++`, `--`)
+    if (ch === '.' && code[i + 1] === '.' && code[i + 2] === '.') {
+      prevSignificant = '...';
+      lineStart = false;
+      i += 3;
+      continue;
+    }
     if (ch === '=' && code[i + 1] === '>') {
       prevSignificant = '=>';
       lineStart = false;
@@ -356,6 +385,29 @@ export function lockDownGlobals(scope: object): void {
       target = Object.getPrototypeOf(target);
     }
     defineBlockedProperty(scope, name, stub);
+  }
+}
+
+const DEFAULT_FUNCTION_PROTOTYPES: readonly object[] = [
+  Function.prototype,
+  Object.getPrototypeOf(async function () {}) as object,
+  Object.getPrototypeOf(function* () {}) as object,
+  Object.getPrototypeOf(async function* () {}) as object,
+];
+
+/**
+ * Locks down `.constructor` on Function / AsyncFunction / GeneratorFunction / AsyncGeneratorFunction
+ * prototypes so sandboxed scripts cannot dynamically evaluate code via `(() => {}).constructor(...)`
+ * or async/generator variants to bypass `assertNoDynamicImport`. Pass custom prototype objects in
+ * tests to avoid mutating the host test runner's intrinsics.
+ */
+export function lockDownFunctionConstructors(
+  prototypes: readonly object[] = DEFAULT_FUNCTION_PROTOTYPES,
+): void {
+  const stub = blocked('Function');
+  for (const proto of prototypes) {
+    if (!proto || (typeof proto !== 'object' && typeof proto !== 'function')) continue;
+    defineBlockedProperty(proto, 'constructor', stub);
   }
 }
 

@@ -9,7 +9,7 @@ import {
   scoreLeagueMatch,
 } from '@tankscript/engine';
 import type { EndReason, LeagueFixture, LeagueMatchRecord, ScriptCommands, Team } from '@tankscript/engine';
-import { compileSandboxedScript, lockDownGlobals } from './sandbox';
+import { compileSandboxedScript, lockDownFunctionConstructors, lockDownGlobals } from './sandbox';
 
 export interface LeagueWorkerJob {
   type: 'run-match';
@@ -145,5 +145,6 @@ workerScope.addEventListener('message', (event: MessageEvent<LeagueWorkerJob>) =
 });
 
 lockDownGlobals(workerScope);
+lockDownFunctionConstructors();
 
 export {};
