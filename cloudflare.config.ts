@@ -22,6 +22,8 @@ export default defineConfig({
     },
     env: {
       DB: bindings.d1({ id: 'e815763f-32ec-4edd-866c-222688ba2126' }),
+      TURNSTILE_SITE_KEY: '0x4AAAAAAG5NKIEUxPNLSLW9',
+      TURNSTILE_HOSTNAMES: 'tankscript-arena.dudutou.workers.dev',
     },
   },
 });

@@ -132,6 +132,7 @@ function sendAnalyticsEvent(payload: Record<string, unknown>): void {
     if (typeof fetch !== 'function') return
     void fetch('/api/analytics/event', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
       keepalive: true,

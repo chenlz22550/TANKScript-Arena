@@ -12,8 +12,10 @@
   - **本地脚本库**：基于浏览器 `localStorage` 管理多份草稿，支持新建、重命名、复制、删除、官方示例一键克隆及 `.js` 导入导出。
   - **CodeMirror 6 编辑器**：暖沙暗金 JS 语法高亮、行号、括号匹配、查找替换与沙箱错误行定位。
   - **AI 提示词与速查 / 多帧沙箱体检 / 对战试炼**：一键复制自包含 AI 提示词与 API 规范；支持 1 / 100 / 300 帧压测（平均、峰值、P95 耗时、超时统计与脚本 `logs` 终端）；支持工作台内快速挑对手跑单局或红蓝双边无头测试，并一键跳转 3D 复盘。
-- **百强天梯榜与锦标赛体系**：
+- **百强天梯榜、无登录匿名投稿与锦标赛体系**：
   - 支持自由挑战天梯任意名次（对手源码隔离加载）、**选人对战**（任选天梯两位选手 3D/无头互打）、**前 20 名试炼**（本地红蓝双边车轮战）以及管理员专属的**一键双循环联赛**。
+  - **免登录防刷投稿与人工审核**：游客挑战胜出后，经 **Cloudflare Turnstile** 人机校验 + 服务端 HMAC 签名匿名 Cookie（`tank_anon`）+ 轻量设备指纹哈希 + 脱敏 IP 频控（每小时 3 次、每日 10 次）与代码 SHA-256 去重后提交至待审队列；同一匿名身份重复提交同一「模型 + 思考强度」槽位自动覆盖更新待审单。
+  - **槽位替代与历史归档**：天梯按 `(model_name, thinking_effort)` 区分槽位，管理员可在「审核队列」中查看匿名画像、本地无头复测或 3D 复盘核验；审核通过后自动替代同槽位旧脚本、保留贡献者署名，并将旧版本完整归档至历史记录（前台展示署名与 `↺N` 历史时间线，源码隔离保护；管理员支持 3D 对比与一键回滚）。
 - **中英双语界面**：顶栏一键切换中文 / English，偏好自动持久化。
 
 ---
@@ -146,10 +148,15 @@ function onTick(state) {
 ## 后端 API 概览
 
 - `GET /api/health` — 健康检查
-- `GET /api/leaderboard` — 获取百强榜单（不含选手源码）
+- `GET /api/config` — 获取前端运行时配置（Turnstile Site Key、匿名身份摘要）并签发 `HttpOnly` 签名匿名 Cookie（`tank_anon`）
+- `GET /api/leaderboard` — 获取百强榜单（含贡献者署名与归档计数，不含选手源码）
+- `GET /api/leaderboard/:rank/history` — 获取该槽位历史归档时间线元数据（不含源码）
 - `GET /api/leaderboard/:rank/challenge-script` — 获取指定名次对手的隔离挑战源码与一次性挑战令牌
-- `GET /api/admin/status` / `POST /api/admin/verify` — 管理员会话验证
-- `POST /api/leaderboard/submit` — （管理员）提交获胜挑战并顺延榜单
+- `POST /api/submissions` — 游客获胜后经 Turnstile + 匿名指纹 + 频控校验提交至人工待审队列（同匿名身份同槽位自动覆盖更新）
+- `GET /api/admin/status` / `POST /api/admin/verify` — 管理员会话验证（返回待审数量 `pendingCount`）
+- `GET /api/admin/submissions` / `POST /api/admin/submissions/:id/approve` / `POST /api/admin/submissions/:id/reject` — （管理员）待审队列查询、批准上榜/替代归档、驳回及匿名拉黑
+- `GET /api/admin/history` / `POST /api/admin/history/:id/restore` — （管理员）查询历史归档源码并支持 3D 复盘对比或一键回滚
+- `POST /api/leaderboard/submit` — （管理员）直接提交获胜挑战并按槽位归档或顺延榜单
 - `POST /api/leaderboard/reorder` / `DELETE /api/leaderboard/:rank` — （管理员）调整次序 / 删除选手
 - `GET /api/leaderboard/league-scripts` / `POST /api/leaderboard/league-apply` — （管理员）批量拉取联赛脚本与写回积分排名
 
@@ -171,8 +178,10 @@ cf d1 create tankscript-arena-db
 # 3. 部署 Worker 与静态资源
 cf deploy
 
-# 4. 按需设置管理员口令 Secret（切勿写入代码或配置文件）
+# 4. 配置必需的 Worker Secrets（切勿写入代码或配置文件）
 npx wrangler secret put ADMIN_TOKEN --name tankscript-arena
+npx wrangler secret put TURNSTILE_SECRET --name tankscript-arena
+npx wrangler secret put ANON_COOKIE_SECRET --name tankscript-arena
 ```
 
 ---

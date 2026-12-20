@@ -8,7 +8,7 @@ import './admin-stats.css'
 
 export interface AdminStatsViewProps {
   language: 'zh' | 'en'
-  adminToken: string
+  adminToken?: string
 }
 
 export type StatsRange = 'today' | '7d' | '30d' | 'all'
@@ -384,11 +384,12 @@ export function AdminStatsView({ language, adminToken }: AdminStatsViewProps) {
           range: targetRange,
           tzOffset: String(tzOffset),
         })
+        const headers: Record<string, string> = {}
+        if (adminToken) headers['x-admin-token'] = adminToken
         const res = await fetch(`/api/admin/stats?${qs.toString()}`, {
           method: 'GET',
-          headers: {
-            'x-admin-token': adminToken,
-          },
+          credentials: 'same-origin',
+          headers,
           signal: controller.signal,
         })
 

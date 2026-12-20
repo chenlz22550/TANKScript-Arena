@@ -1,4 +1,4 @@
-import { ArenaEngine, BASIC_CAPTURE_SCRIPT, MAX_TICKS, createInitialState } from '@tankscript/engine'
+import { ArenaEngine, BASIC_CAPTURE_SCRIPT, MAX_TICKS, createInitialState, sanitizeScriptCommands } from '@tankscript/engine'
 import type { EndReason, ScriptCommands, ScriptState, Team } from '@tankscript/engine'
 
 export interface SandboxBenchmarkError {
@@ -205,11 +205,24 @@ class IsolatedScriptWorker {
     this.pendingTick = null
     window.clearTimeout(pending.timer)
     if (message.type === 'result') {
-      pending.resolve({
-        commands: message.commands,
-        elapsedMs: message.elapsedMs,
-        timedOut: message.timedOut || message.elapsedMs > TICK_WATCHDOG_MS,
-      })
+      const elapsedMs = typeof message.elapsedMs === 'number' && Number.isFinite(message.elapsedMs) && message.elapsedMs >= 0
+        ? message.elapsedMs
+        : TICK_WATCHDOG_MS
+      try {
+        const commands = sanitizeScriptCommands(message.commands)
+        pending.resolve({
+          commands,
+          elapsedMs,
+          timedOut: Boolean(message.timedOut) || elapsedMs > TICK_WATCHDOG_MS,
+        })
+      } catch (err) {
+        pending.resolve({
+          commands: {},
+          elapsedMs,
+          error: err instanceof Error ? err.message : String(err),
+          timedOut: false,
+        })
+      }
     } else {
       pending.resolve({
         commands: {},

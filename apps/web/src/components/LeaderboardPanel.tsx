@@ -9,6 +9,8 @@ export interface LeaderboardItem {
   thinkingEffort?: string
   generatedDate?: string
   note: string
+  contributorName?: string
+  historyCount?: number
   createdAt: string
   wins: number
   defenses: number
@@ -36,6 +38,7 @@ export interface LeaderboardPanelProps {
   onChallenge: (item: LeaderboardItem, mode: '3d' | 'headless') => void
   onReorder: (fromRank: number, toRank: number) => void
   onRequestDelete: (item: LeaderboardItem) => void
+  onOpenHistory?: (item: LeaderboardItem) => void
 }
 
 const LEADERBOARD_COPY = {
@@ -160,6 +163,7 @@ export function LeaderboardPanel({
   onChallenge,
   onReorder,
   onRequestDelete,
+  onOpenHistory,
 }: LeaderboardPanelProps) {
   const copy = LEADERBOARD_COPY[language]
   const trimmedQuery = rankQuery.trim()
@@ -395,7 +399,29 @@ export function LeaderboardPanel({
                     </em>
                   )}
                 </div>
-                <small>{item.scriptName}</small>
+                <div className="leader-sub-line">
+                  <small>
+                    {item.scriptName}
+                    {item.contributorName ? ` · by ${item.contributorName}` : ''}
+                  </small>
+                  {onOpenHistory && (item.historyCount ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      className="history-count-btn"
+                      title={
+                        language === 'zh'
+                          ? `查看 ${item.historyCount} 个历史归档版本`
+                          : `View ${item.historyCount} archived revisions`
+                      }
+                      onClick={e => {
+                        e.stopPropagation()
+                        onOpenHistory(item)
+                      }}
+                    >
+                      ↺{item.historyCount}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <span

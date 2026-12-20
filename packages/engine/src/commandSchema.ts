@@ -28,6 +28,9 @@ const list = (v: unknown, path: string, max: number): unknown[] => {
   return v;
 };
 
+const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
+const own = (obj: Record<string, unknown>, key: string): unknown => (hasOwn(obj, key) ? obj[key] : undefined);
+
 /**
  * Strictly validates an untrusted onTick return value and returns a clean copy that only contains
  * primitives (safe to structured-clone and to hand to the engine). `undefined` / `null` mean "no commands".
@@ -36,38 +39,47 @@ export function sanitizeScriptCommands(raw: unknown): ScriptCommands {
   if (absent(raw)) return {};
   if (!isPlainObject(raw)) throw new ScriptCommandError('必须返回普通对象 { spawns?, actions?, logs? }');
   const out: ScriptCommands = {};
-  if (!absent(raw.spawns)) {
-    out.spawns = list(raw.spawns, 'spawns', COMMAND_LIMITS.spawns).map((s, i): SpawnCommand => {
+  const rawSpawns = own(raw, 'spawns');
+  if (!absent(rawSpawns)) {
+    out.spawns = list(rawSpawns, 'spawns', COMMAND_LIMITS.spawns).map((s, i): SpawnCommand => {
       if (!isPlainObject(s)) throw new ScriptCommandError(`spawns[${i}] 必须是对象`);
-      const unitType = s.unitType as UnitType;
+      const unitType = own(s, 'unitType') as UnitType;
       if (!UNIT_TYPES.includes(unitType)) throw new ScriptCommandError(`spawns[${i}].unitType 必须是 light / medium / heavy`);
-      return { nodeId: id(s.nodeId, `spawns[${i}].nodeId`), unitType };
+      return { nodeId: id(own(s, 'nodeId'), `spawns[${i}].nodeId`), unitType };
     });
   }
-  if (!absent(raw.actions)) {
-    out.actions = list(raw.actions, 'actions', COMMAND_LIMITS.actions).map((a, i): ActionCommand => {
+  const rawActions = own(raw, 'actions');
+  if (!absent(rawActions)) {
+    out.actions = list(rawActions, 'actions', COMMAND_LIMITS.actions).map((a, i): ActionCommand => {
       if (!isPlainObject(a)) throw new ScriptCommandError(`actions[${i}] 必须是对象`);
-      const action: ActionCommand = { unitId: id(a.unitId, `actions[${i}].unitId`) };
-      if (!absent(a.move)) {
-        if (!isPlainObject(a.move)) throw new ScriptCommandError(`actions[${i}].move 必须是 { dx, dy }`);
-        action.move = { dx: finite(a.move.dx, `actions[${i}].move.dx`), dy: finite(a.move.dy, `actions[${i}].move.dy`) };
+      const action: ActionCommand = { unitId: id(own(a, 'unitId'), `actions[${i}].unitId`) };
+      const rawMove = own(a, 'move');
+      if (!absent(rawMove)) {
+        if (!isPlainObject(rawMove)) throw new ScriptCommandError(`actions[${i}].move 必须是 { dx, dy }`);
+        action.move = { dx: finite(own(rawMove, 'dx'), `actions[${i}].move.dx`), dy: finite(own(rawMove, 'dy'), `actions[${i}].move.dy`) };
       }
-      if (!absent(a.fire)) {
-        const f = a.fire;
+      const rawFire = own(a, 'fire');
+      if (!absent(rawFire)) {
+        const f = rawFire;
         if (!isPlainObject(f)) throw new ScriptCommandError(`actions[${i}].fire 必须是 { targetId } 或 { x, y }`);
-        if (!absent(f.targetId)) action.fire = { targetId: id(f.targetId, `actions[${i}].fire.targetId`) };
-        else if (!absent(f.x) || !absent(f.y)) action.fire = { x: finite(f.x, `actions[${i}].fire.x`), y: finite(f.y, `actions[${i}].fire.y`) };
+        const targetId = own(f, 'targetId');
+        const fx = own(f, 'x');
+        const fy = own(f, 'y');
+        if (!absent(targetId)) action.fire = { targetId: id(targetId, `actions[${i}].fire.targetId`) };
+        else if (!absent(fx) || !absent(fy)) action.fire = { x: finite(fx, `actions[${i}].fire.x`), y: finite(fy, `actions[${i}].fire.y`) };
         else throw new ScriptCommandError(`actions[${i}].fire 需要 targetId 或 x/y`);
-        if (!absent(f.highArc)) {
-          if (typeof f.highArc !== 'boolean') throw new ScriptCommandError(`actions[${i}].fire.highArc 必须是布尔值`);
-          if (f.highArc) action.fire.highArc = true;
+        const highArc = own(f, 'highArc');
+        if (!absent(highArc)) {
+          if (typeof highArc !== 'boolean') throw new ScriptCommandError(`actions[${i}].fire.highArc 必须是布尔值`);
+          if (highArc) action.fire.highArc = true;
         }
       }
       return action;
     });
   }
-  if (!absent(raw.logs)) {
-    out.logs = list(raw.logs, 'logs', COMMAND_LIMITS.logs).map((l, i) => {
+  const rawLogs = own(raw, 'logs');
+  if (!absent(rawLogs)) {
+    out.logs = list(rawLogs, 'logs', COMMAND_LIMITS.logs).map((l, i) => {
       if (typeof l !== 'string' && typeof l !== 'number' && typeof l !== 'boolean') throw new ScriptCommandError(`logs[${i}] 必须是字符串`);
       return String(l).slice(0, COMMAND_LIMITS.logLength);
     });

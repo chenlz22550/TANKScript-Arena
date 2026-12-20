@@ -47,7 +47,7 @@ async function start(options: Parameters<typeof createApp>[1] = {}) {
       headers: adminToken ? { 'x-admin-token': adminToken } : {},
     },
   );
-  return { challenge, submit, reorder, verifyAdmin, leagueScripts, leagueApply, remove };
+  return { base, challenge, submit, reorder, verifyAdmin, leagueScripts, leagueApply, remove };
 }
 const win = { ticks: 900, winner: 'red', redBaseHp: 2100, blueBaseHp: 0 };
 const entry = (rank: number, challengeToken: unknown, matchStats: unknown = win) => ({ targetRank: rank, playerName: 'Alice', scriptName: 'My AI', modelName: 'Grok-3', thinkingEffort: 'high', generatedDate: '2026-12-20', scriptCode: code, challengeToken, matchStats });
@@ -175,6 +175,78 @@ describe('leaderboard submission API', () => {
     const second = await challenge(api, 5);
     expect((await api.submit(entry(5, first.challengeToken))).status).toBe(201);
     expect((await api.submit(entry(5, second.challengeToken))).status).toBe(409);
+  });
+
+  it('issues HttpOnly SameSite=Strict admin session cookies, enforces CSRF headers on mutations, and clears cookie on logout', async () => {
+    const api = await start();
+    const loginRes = await api.verifyAdmin(ADMIN);
+    expect(loginRes.status).toBe(200);
+    const setCookie = loginRes.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain('tankscript_admin_session=');
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('SameSite=Strict');
+    const cookiePair = setCookie.split(';')[0];
+
+    // Status check succeeds with the HttpOnly session cookie alone.
+    const statusRes = await fetch(`${api.base}/api/admin/status`, { headers: { cookie: cookiePair } });
+    expect(await statusRes.json()).toEqual({ isAdmin: true });
+
+    // Cookie-authenticated mutation without the CSRF custom header is blocked.
+    const noCsrf = await fetch(`${api.base}/api/leaderboard/reorder`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cookiePair },
+      body: JSON.stringify({ fromRank: 2, toRank: 1 }),
+    });
+    expect(noCsrf.status).toBe(403);
+
+    // Cookie-authenticated mutation with x-requested-with succeeds.
+    const withCsrf = await fetch(`${api.base}/api/leaderboard/reorder`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cookiePair, 'x-requested-with': 'tankscript-arena' },
+      body: JSON.stringify({ fromRank: 2, toRank: 1 }),
+    });
+    expect(withCsrf.status).toBe(200);
+
+    // Logout expires the cookie.
+    const logoutRes = await fetch(`${api.base}/api/admin/logout`, {
+      method: 'POST',
+      headers: { cookie: cookiePair, 'x-requested-with': 'tankscript-arena' },
+    });
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers.get('set-cookie')).toContain('Max-Age=0');
+  });
+
+  it('rate-limits repeated failed admin login attempts with 429 and Retry-After', async () => {
+    let clock = 10_000;
+    const api = await start({ now: () => clock, adminRateLimitMax: 3, adminRateLimitWindowMs: 60_000 });
+    expect((await api.verifyAdmin('bad-1')).status).toBe(401);
+    expect((await api.verifyAdmin('bad-2')).status).toBe(401);
+    expect((await api.verifyAdmin('bad-3')).status).toBe(401);
+
+    const blocked = await api.verifyAdmin(ADMIN);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
+
+    // After the window expires, valid login succeeds again.
+    clock += 61_000;
+    expect((await api.verifyAdmin(ADMIN)).status).toBe(200);
+  });
+
+  it('sets strict security headers and blocks untrusted cross-origin CORS preflights', async () => {
+    const api = await start();
+    const health = await fetch(`${api.base}/api/health`, { headers: { origin: 'https://evil.example' } });
+    expect(health.status).toBe(200);
+    expect(health.headers.get('access-control-allow-origin')).toBeNull();
+    expect(health.headers.get('x-powered-by')).toBeNull();
+    expect(health.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(health.headers.get('x-frame-options')).toBe('DENY');
+    expect(health.headers.get('cache-control')).toBe('no-store');
+
+    const preflight = await fetch(`${api.base}/api/leaderboard`, {
+      method: 'OPTIONS',
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(preflight.status).toBe(403);
   });
 });
 

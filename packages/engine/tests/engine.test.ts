@@ -993,4 +993,19 @@ describe('AI prompt skeleton template', () => {
       expect(maxMs).toBeLessThan(25);
     }
   });
+
+  it('ignores prototype keys in spawn unitType and inherited properties in sanitizeScriptCommands', () => {
+    const engine = new ArenaEngine();
+    const beforeCount = engine.state.units.length;
+    const beforeResources = engine.state.resources.red;
+    engine.step({
+      red: {
+        spawns: [{ nodeId: engine.state.bases.red.id, unitType: 'toString' as unknown as 'light' }],
+      },
+    });
+    expect(engine.state.units.length).toBe(beforeCount);
+    expect(engine.state.resources.red).toBeGreaterThanOrEqual(beforeResources);
+
+    expect(() => sanitizeScriptCommands({ spawns: [{ nodeId: 'red-hq', unitType: 'toString' }] })).toThrow();
+  });
 });
