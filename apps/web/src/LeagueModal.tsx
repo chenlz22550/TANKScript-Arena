@@ -45,7 +45,6 @@ export interface UpdatedLeaderboardRow {
 
 interface LeagueModalProps {
   language: Language
-  adminToken: string
   onClose: () => void
   onLeaderboardUpdated: (rows: UpdatedLeaderboardRow[]) => void
   onReplayMatch: (red: LeagueEntrant, blue: LeagueEntrant) => void
@@ -184,7 +183,6 @@ function formatPts(n: number): string {
 
 export function LeagueModal({
   language,
-  adminToken,
   onClose,
   onLeaderboardUpdated,
   onReplayMatch,
@@ -209,7 +207,7 @@ export function LeagueModal({
     setLoadError('')
     try {
       const res = await fetch('/api/leaderboard/league-scripts?limit=100', {
-        headers: { 'x-admin-token': adminToken },
+        credentials: 'same-origin',
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const rows = (await res.json()) as ServerLeagueScript[]
@@ -222,7 +220,7 @@ export function LeagueModal({
     } finally {
       setLoading(false)
     }
-  }, [adminToken, copy.loadFailed])
+  }, [copy.loadFailed])
 
   useEffect(() => {
     void fetchCandidates()
@@ -258,9 +256,10 @@ export function LeagueModal({
       try {
         const res = await fetch('/api/leaderboard/league-apply', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: {
             'content-type': 'application/json',
-            'x-admin-token': adminToken,
+            'x-requested-with': 'tankscript-arena',
           },
           body: JSON.stringify({
             orderedIds: standings.map((s) => s.id),
@@ -278,7 +277,7 @@ export function LeagueModal({
         onToast(copy.syncedBanner.replace('{n}', String(standings.length)))
         // Refresh candidate ranks in the background so a subsequent run starts from the newly applied ranks.
         const refreshed = await fetch('/api/leaderboard/league-scripts?limit=100', {
-          headers: { 'x-admin-token': adminToken },
+          credentials: 'same-origin',
         })
           .then((r) => (r.ok ? (r.json() as Promise<ServerLeagueScript[]>) : null))
           .catch(() => null)
@@ -287,7 +286,7 @@ export function LeagueModal({
         setSyncState('failed')
       }
     },
-    [adminToken, copy.syncedBanner, onLeaderboardUpdated, onToast]
+    [copy.syncedBanner, onLeaderboardUpdated, onToast]
   )
 
   const startLeague = async () => {

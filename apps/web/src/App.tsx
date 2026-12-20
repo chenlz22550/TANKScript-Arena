@@ -19,6 +19,10 @@ import { TopBar } from './components/TopBar'
 import { ArenaStatusCard } from './components/ArenaStatusCard'
 import { LeaderboardPanel } from './components/LeaderboardPanel'
 import type { LeaderboardItem } from './components/LeaderboardPanel'
+import { TurnstileWidget } from './components/TurnstileWidget'
+import { SlotHistoryModal } from './components/SlotHistoryModal'
+import { ReviewQueueModal } from './components/ReviewQueueModal'
+import { getDeviceFingerprintHash } from './anonFingerprint'
 import { WorkbenchView } from './components/workbench/WorkbenchView'
 import type { SampleScriptItem } from './components/workbench/WorkbenchView'
 import { useScriptLibrary } from './hooks/useScriptLibrary'
@@ -955,14 +959,18 @@ function HeadlessArenaPanel({
             )}
           </div>
           <div className="headless-result-actions">
-            {challenge && isAdmin && outcome.winner === 'red' && !outcome.draw && (
+            {challenge && outcome.winner === 'red' && !outcome.draw && (
               <button type="button" className="primary-button" onClick={onOpenClaim}>
-                {copy.claimRank}
+                {isAdmin
+                  ? copy.claimRank
+                  : language === 'zh'
+                    ? '✦ 投稿审核'
+                    : '✦ Submit Review'}
               </button>
             )}
             <button
               type="button"
-              className={challenge && isAdmin && outcome.winner === 'red' && !outcome.draw ? 'secondary-button' : 'primary-button'}
+              className={challenge && outcome.winner === 'red' && !outcome.draw ? 'secondary-button' : 'primary-button'}
               onClick={onRerun}
             >
               {challenge ? copy.rechallenge : copy.rerun}
@@ -1028,18 +1036,20 @@ function App() {
   const [showDebugDrawer, setShowDebugDrawer] = useState(false)
   const [serverOnline, setServerOnline] = useState(true)
 
-  const [adminToken, setAdminToken] = useState<string>(() => {
-    try {
-      return window.sessionStorage.getItem('tankscript-admin-token') ?? ''
-    } catch {
-      return ''
-    }
-  })
   const [isAdmin, setIsAdmin] = useState(false)
   const [adminModalOpen, setAdminModalOpen] = useState(false)
   const [adminInput, setAdminInput] = useState('')
   const [leagueModalOpen, setLeagueModalOpen] = useState(false)
   const [gauntletTarget, setGauntletTarget] = useState<{ code: string; name: string; model: string | null } | null>(null)
+
+  // Clean up any legacy plaintext admin token that earlier versions persisted in sessionStorage.
+  useEffect(() => {
+    try {
+      window.sessionStorage.removeItem('tankscript-admin-token')
+    } catch {
+      /* ignore */
+    }
+  }, [])
 
   // Hidden admin entry: open the login dialog via the #admin URL hash or Cmd/Ctrl+Shift+A.
   useEffect(() => {
@@ -1134,8 +1144,19 @@ function App() {
   const [challenge, setChallenge] = useState<LeaderboardItem | null>(null)
   const [challengeResult, setChallengeResult] = useState(false)
   const [playerName, setPlayerName] = useState('')
+  const [contributorName, setContributorName] = useState('')
+  const [submitModelName, setSubmitModelName] = useState('')
+  const [submitEffort, setSubmitEffort] = useState('')
   const [scriptName, setScriptName] = useState('我的第一支脚本')
   const [note, setNote] = useState('')
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null)
+  const [turnstileEnabled, setTurnstileEnabled] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0)
+  const [submittingScore, setSubmittingScore] = useState(false)
+  const [reviewModalOpen, setReviewModalOpen] = useState(false)
+  const [pendingReviewCount, setPendingReviewCount] = useState(0)
+  const [historyItem, setHistoryItem] = useState<LeaderboardItem | null>(null)
   const [toast, setToast] = useState('')
   const toastTimerRef = useRef<number | null>(null)
   const [rankQuery, setRankQuery] = useState('')
@@ -1243,6 +1264,16 @@ function App() {
 
   useEffect(() => {
     refreshLeaderboard()
+    fetch('/api/config', { credentials: 'include' })
+      .then(res => (res.ok ? res.json() : null))
+      .then((cfg: { turnstileSiteKey?: string | null; turnstileEnabled?: boolean } | null) => {
+        if (!cfg) return
+        setTurnstileSiteKey(cfg.turnstileSiteKey ?? null)
+        setTurnstileEnabled(Boolean(cfg.turnstileEnabled))
+      })
+      .catch(() => {
+        /* ignore offline */
+      })
   }, [refreshLeaderboard])
 
   // Keep selected duel entrants synced with the latest leaderboard ranks/removals.
@@ -1263,14 +1294,18 @@ function App() {
   useEffect(() => {
     if (!adminToken) {
       setIsAdmin(false)
+      setPendingReviewCount(0)
       return
     }
     fetch('/api/admin/status', { headers: { 'x-admin-token': adminToken } })
-      .then(res => (res.ok ? res.json() : { isAdmin: false }))
-      .then((data: { isAdmin?: boolean }) => {
-        if (data.isAdmin) setIsAdmin(true)
-        else {
+      .then(res => (res.ok ? res.json() : { isAdmin: false, pendingCount: 0 }))
+      .then((data: { isAdmin?: boolean; pendingCount?: number }) => {
+        if (data.isAdmin) {
+          setIsAdmin(true)
+          setPendingReviewCount(Number(data.pendingCount ?? 0))
+        } else {
           setIsAdmin(false)
+          setPendingReviewCount(0)
           setAdminToken('')
           try {
             window.sessionStorage.removeItem('tankscript-admin-token')
@@ -1300,8 +1335,11 @@ function App() {
           const result = snapshot.result
           setRunning(false)
           setOutcome({ winner: result.winner, draw: Boolean(result.draw), reason: result.reason, tick: result.tick })
-          if (result.winner === 'red' && !result.draw && challenge && isAdmin) setChallengeResult(true)
-          else {
+          if (result.winner === 'red' && !result.draw && challenge) {
+            setSubmitModelName(appliedRedModel ?? '')
+            setSubmitEffort(appliedRedEffort ?? '')
+            setChallengeResult(true)
+          } else {
             setReportOpen(true)
             setCountdown(challenge ? null : AUTO_NEXT_SECONDS)
           }
@@ -1347,7 +1385,11 @@ function App() {
             setRunning(false)
             setOutcome({ winner: result.winner, draw: Boolean(result.draw), reason: result.reason, tick: result.tick })
             setCountdown(null)
-            if (result.winner === 'red' && !result.draw && challenge && isAdmin) setChallengeResult(true)
+            if (result.winner === 'red' && !result.draw && challenge) {
+              setSubmitModelName(appliedRedModel ?? '')
+              setSubmitEffort(appliedRedEffort ?? '')
+              setChallengeResult(true)
+            }
             const line = result.draw
               ? `[headless] draw reason=${result.reason ?? 'time-limit'} · ${(elapsed / 1000).toFixed(2)}s`
               : `[headless] winner=${result.winner} reason=${result.reason ?? 'time-limit'} · ${result.tick}t in ${(elapsed / 1000).toFixed(2)}s`
@@ -1693,8 +1735,10 @@ function App() {
         showToast(text.admin.loginFailed, 2400)
         return
       }
+      const data = (await response.json().catch(() => null)) as { pendingCount?: number } | null
       setAdminToken(token)
       setIsAdmin(true)
+      setPendingReviewCount(Number(data?.pendingCount ?? 0))
       setAdminModalOpen(false)
       setAdminInput('')
       try {
@@ -1717,6 +1761,8 @@ function App() {
   const logoutAdmin = () => {
     setIsAdmin(false)
     setAdminToken('')
+    setPendingReviewCount(0)
+    setReviewModalOpen(false)
     setChallengeResult(false)
     setLeagueModalOpen(false)
     setDeleteTarget(null)
@@ -1880,12 +1926,16 @@ function App() {
     }
   }
 
+  const openChallengeModal = useCallback(() => {
+    setSubmitModelName(prev => prev || appliedRedModel || '')
+    setSubmitEffort(prev => prev || appliedRedEffort || '')
+    setTurnstileToken('')
+    setTurnstileResetKey(k => k + 1)
+    setChallengeResult(true)
+  }, [appliedRedEffort, appliedRedModel])
+
   const submitScore = async () => {
-    if (!playerName.trim() || !scriptName.trim() || !challenge) return
-    if (!isAdmin || !adminToken) {
-      showToast(`${text.submitFailed} · ${text.admin.guestOnlyBadge}`, 3200)
-      return
-    }
+    if (submittingScore || !challenge) return
     if (!outcome || outcome.winner !== 'red' || outcome.draw) {
       showToast(`${text.submitFailed} · ${text.resultPending}`, 3200)
       return
@@ -1895,49 +1945,133 @@ function App() {
       showToast(`${text.submitFailed} · ${text.noChallengeToken}`, 3200)
       return
     }
-    const payload = {
-      targetRank: challenge.rank,
-      playerName,
-      scriptName,
-      modelName: appliedRedModel ?? undefined,
-      thinkingEffort: appliedRedEffort ?? undefined,
-      generatedDate: appliedRedDate ?? undefined,
-      note,
-      scriptCode: appliedScript,
-      challengeToken,
-      matchStats: {
-        ticks: outcome.tick,
-        winner: outcome.winner,
-        draw: outcome.draw,
-        reason: outcome.reason,
-        redBaseHp: Math.round(redBase.hp),
-        blueBaseHp: Math.round(blueBase.hp),
-        redResourceNodes: owned.red,
-        blueResourceNodes: owned.blue,
-      },
+
+    const resolvedModel = (submitModelName || appliedRedModel || '').trim()
+    const resolvedEffort = (submitEffort || appliedRedEffort || '').trim()
+    const matchStats = {
+      ticks: outcome.tick,
+      winner: outcome.winner,
+      draw: outcome.draw,
+      reason: outcome.reason,
+      redBaseHp: Math.round(redBase.hp),
+      blueBaseHp: Math.round(blueBase.hp),
+      redResourceNodes: owned.red,
+      blueResourceNodes: owned.blue,
     }
-    let response: Response
+
+    // Admin direct submit
+    if (isAdmin && adminToken) {
+      if (!playerName.trim() || !scriptName.trim()) return
+      setSubmittingScore(true)
+      try {
+        const response = await fetch('/api/leaderboard/submit', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-admin-token': adminToken },
+          body: JSON.stringify({
+            targetRank: challenge.rank,
+            playerName,
+            contributorName: contributorName.trim() || undefined,
+            scriptName,
+            modelName: resolvedModel || undefined,
+            thinkingEffort: resolvedEffort || undefined,
+            generatedDate: appliedRedDate ?? undefined,
+            note,
+            scriptCode: appliedScript,
+            challengeToken,
+            matchStats,
+          }),
+        })
+        if (!response.ok) {
+          const detail = await response.json().then((body: { error?: string }) => body.error ?? '', () => '')
+          showToast(`${text.submitFailed} · HTTP ${response.status}${detail ? ` · ${detail}` : ''}`, 3200)
+          return
+        }
+        const data = await response.json().catch(() => null)
+        if (Array.isArray(data)) setLeaderboard(data)
+        challengeTokenRef.current = null
+        setChallenge(null)
+        setChallengeResult(false)
+        showToast(text.listed, 3200)
+      } catch {
+        showToast(text.submitOffline, 3200)
+      } finally {
+        setSubmittingScore(false)
+      }
+      return
+    }
+
+    // Guest anonymous submission -> manual review queue (Turnstile + signed HttpOnly cookie + device fingerprint)
+    if (!contributorName.trim() || !resolvedModel || !scriptName.trim()) {
+      showToast(
+        language === 'zh'
+          ? '请填写署名、模型名称与脚本名称'
+          : 'Please fill in your attribution name, model name, and script name',
+        2600,
+      )
+      return
+    }
+    if (turnstileEnabled && !turnstileToken) {
+      showToast(
+        language === 'zh' ? '请先完成人机安全验证后再提交' : 'Please complete the human verification check first',
+        2600,
+      )
+      return
+    }
+
+    setSubmittingScore(true)
     try {
-      response = await fetch('/api/leaderboard/submit', {
+      const fingerprintHash = await getDeviceFingerprintHash()
+      const response = await fetch('/api/submissions', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-admin-token': adminToken },
-        body: JSON.stringify(payload),
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          targetRank: challenge.rank,
+          contributorName: contributorName.trim(),
+          modelName: resolvedModel,
+          thinkingEffort: resolvedEffort,
+          scriptName: scriptName.trim(),
+          generatedDate: appliedRedDate ?? undefined,
+          note: note.trim(),
+          scriptCode: appliedScript,
+          challengeToken,
+          matchStats,
+          turnstileToken,
+          fingerprintHash,
+        }),
       })
+      const body = (await response.json().catch(() => null)) as {
+        ok?: boolean
+        updated?: boolean
+        slotExists?: boolean
+        existingRank?: number | null
+        error?: string
+      } | null
+      if (!response.ok) {
+        setTurnstileResetKey(k => k + 1)
+        showToast(body?.error || `${text.submitFailed} · HTTP ${response.status}`, 3400)
+        return
+      }
+      challengeTokenRef.current = null
+      setChallenge(null)
+      setChallengeResult(false)
+      setTurnstileResetKey(k => k + 1)
+      showToast(
+        body?.updated
+          ? language === 'zh'
+            ? '已更新你该模型槽位的待审核投稿，请等待管理员核验上线'
+            : 'Updated your pending submission for this model slot; awaiting admin review'
+          : language === 'zh'
+            ? '投稿已进入人工审核队列！审核通过后将署名上线并保留历史版本'
+            : 'Submitted for admin review! Once approved it will go live with your attribution',
+        3800,
+      )
     } catch {
+      setTurnstileResetKey(k => k + 1)
       showToast(text.submitOffline, 3200)
-      return
+    } finally {
+      setSubmittingScore(false)
     }
-    if (!response.ok) {
-      const detail = await response.json().then((body: { error?: string }) => body.error ?? '', () => '')
-      showToast(`${text.submitFailed} · HTTP ${response.status}${detail ? ` · ${detail}` : ''}`, 3200)
-      return
-    }
-    const data = await response.json().catch(() => null)
-    if (Array.isArray(data)) setLeaderboard(data)
-    challengeTokenRef.current = null
-    setChallenge(null)
-    setChallengeResult(false)
-    showToast(text.listed, 3200)
   }
 
   return (
@@ -1947,9 +2081,23 @@ function App() {
         language={language}
         isAdmin={isAdmin}
         leagueModalOpen={leagueModalOpen}
+        reviewModalOpen={reviewModalOpen}
+        pendingReviewCount={pendingReviewCount}
         serverOnline={serverOnline}
-        onSelectView={handleSelectView}
-        onOpenLeague={openLeagueModal}
+        onSelectView={view => {
+          setReviewModalOpen(false)
+          handleSelectView(view)
+        }}
+        onOpenLeague={() => {
+          setReviewModalOpen(false)
+          openLeagueModal()
+        }}
+        onOpenReview={() => {
+          setLeagueModalOpen(false)
+          setRunning(false)
+          setCountdown(null)
+          setReviewModalOpen(true)
+        }}
         onLogoutAdmin={logoutAdmin}
         onToggleLanguage={() => setLanguage(value => (value === 'zh' ? 'en' : 'zh'))}
       />
@@ -2260,7 +2408,7 @@ function App() {
                     onToggleRun={togglePlayPause}
                     onRerun={() => (challenge ? challengeRank(challenge) : restartCurrentMatch())}
                     onSwitch3d={enter3dMode}
-                    onOpenClaim={() => setChallengeResult(true)}
+                    onOpenClaim={openChallengeModal}
                   />
                 )}
 
@@ -2334,7 +2482,7 @@ function App() {
                 }}
                 onFastRun={() => enterHeadlessMode(true, true)}
                 onSelectSample={chooseSampleFromArena}
-                onOpenChallengeResult={() => setChallengeResult(true)}
+                onOpenChallengeResult={openChallengeModal}
                 onRechallenge={target => void challengeRank(target)}
                 onClearChallenge={clearChallenge}
               />
@@ -2366,6 +2514,7 @@ function App() {
                 onChallenge={(item, mode) => void challengeRank(item, mode)}
                 onReorder={(from, to) => void reorderRank(from, to)}
                 onRequestDelete={setDeleteTarget}
+                onOpenHistory={setHistoryItem}
               />
             </aside>
           )}
@@ -2488,7 +2637,6 @@ function App() {
       {leagueModalOpen && isAdmin && (
         <LeagueModal
           language={language}
-          adminToken={adminToken}
           onClose={() => setLeagueModalOpen(false)}
           onLeaderboardUpdated={rows => setLeaderboard(rows)}
           onReplayMatch={replayLeagueMatch}
@@ -2496,69 +2644,155 @@ function App() {
         />
       )}
 
-      {challengeResult && isAdmin && (
-        <div className="modal-backdrop">
-          <div className="result-modal panel">
-            <span className="result-mark">✦</span>
-            <span className="eyebrow">{text.matchComplete}</span>
-            <h2>{text.victory}</h2>
-            <p>{text.victoryDesc.replace('{rank}', String(challenge?.rank ?? '—'))}</p>
-            <div className="result-stats">
-              <span>
-                {text.baseRemaining} <b>{Math.round(redBase.hp).toLocaleString()}</b>
+      {reviewModalOpen && isAdmin && (
+        <ReviewQueueModal
+          language={language}
+          adminToken={adminToken}
+          onClose={() => setReviewModalOpen(false)}
+          onLeaderboardUpdated={rows => setLeaderboard(rows)}
+          onPendingCountChange={setPendingReviewCount}
+          onReplayMatch={replayLeagueMatch}
+          onToast={msg => showToast(msg, 3200)}
+        />
+      )}
+
+      {historyItem && (
+        <SlotHistoryModal
+          language={language}
+          item={historyItem}
+          isAdmin={isAdmin}
+          adminToken={adminToken}
+          onClose={() => setHistoryItem(null)}
+          onLeaderboardUpdated={rows => setLeaderboard(rows)}
+          onReplayMatch={replayLeagueMatch}
+          onToast={msg => showToast(msg, 3200)}
+        />
+      )}
+
+      {challengeResult && (() => {
+        const effModel = (submitModelName || appliedRedModel || '').trim().toLowerCase()
+        const effThinking = (submitEffort || appliedRedEffort || '').trim().toLowerCase()
+        const matchedSlot = effModel
+          ? leaderboard.find(
+              item =>
+                (item.modelName || item.playerName).trim().toLowerCase() === effModel &&
+                (item.thinkingEffort || '').trim().toLowerCase() === effThinking,
+            )
+          : null
+        return (
+          <div className="modal-backdrop">
+            <div className="result-modal panel">
+              <span className="result-mark">✦</span>
+              <span className="eyebrow">
+                {isAdmin
+                  ? text.matchComplete
+                  : language === 'zh'
+                    ? '挑战胜利 · 匿名投稿审核'
+                    : 'VICTORY // ANONYMOUS SUBMISSION'}
               </span>
-              <span>
-                {language === 'zh' ? '耗时' : 'Tick'}{' '}
-                <b>
-                  {outcome?.tick ?? tick}
-                  {language === 'zh' ? ' 帧' : ''}
-                </b>
-              </span>
-              <span>
-                {text.unitNode} <b>{owned.red} / {nodes.length}</b>
-              </span>
-              {appliedRedModel && (
+              <h2>{text.victory}</h2>
+              <p>
+                {isAdmin
+                  ? text.victoryDesc.replace('{rank}', String(challenge?.rank ?? '—'))
+                  : language === 'zh'
+                    ? `你的脚本击败了第 ${challenge?.rank ?? '—'} 名对手！无需登录，填写署名与模型信息即可提交人工审核上榜。`
+                    : `Your script defeated rank #${challenge?.rank ?? '—'}! Submit for admin review with your attribution—no account required.`}
+              </p>
+              <div className="result-stats">
                 <span>
-                  {text.modelLabel} <b>{appliedRedModel}</b>
+                  {text.baseRemaining} <b>{Math.round(redBase.hp).toLocaleString()}</b>
                 </span>
-              )}
-              {appliedRedEffort && (
                 <span>
-                  {text.effortLabel} <b>{appliedRedEffort}</b>
+                  {language === 'zh' ? '耗时' : 'Tick'}{' '}
+                  <b>
+                    {outcome?.tick ?? tick}
+                    {language === 'zh' ? ' 帧' : ''}
+                  </b>
                 </span>
-              )}
-              {appliedRedDate && (
                 <span>
-                  {text.dateLabel} <b>{appliedRedDate}</b>
+                  {text.unitNode} <b>{owned.red} / {nodes.length}</b>
                 </span>
+              </div>
+              {matchedSlot && (
+                <div className="slot-replace-hint">
+                  {language === 'zh'
+                    ? `槽位提示：当前天梯 #${matchedSlot.rank} 已有「${matchedSlot.modelName || matchedSlot.playerName}${matchedSlot.thinkingEffort ? ` · ${matchedSlot.thinkingEffort}` : ''}」，通过后将替代该版本并署名给你，原脚本自动归档保留。`
+                    : `Slot notice: #${matchedSlot.rank} already holds "${matchedSlot.modelName || matchedSlot.playerName}". Approval replaces it with your attribution and archives the old script.`}
+                </div>
               )}
-            </div>
-            <input
-              placeholder={language === 'zh' ? '玩家昵称' : 'Player name'}
-              value={playerName}
-              onChange={event => setPlayerName(event.target.value)}
-            />
-            <input
-              placeholder={language === 'zh' ? '脚本名称' : 'Script name'}
-              value={scriptName}
-              onChange={event => setScriptName(event.target.value)}
-            />
-            <input
-              placeholder={language === 'zh' ? '备注（可选）' : 'Note (optional)'}
-              value={note}
-              onChange={event => setNote(event.target.value)}
-            />
-            <div className="modal-actions">
-              <button type="button" className="secondary-button" onClick={() => setChallengeResult(false)}>
-                {text.keepWatching}
-              </button>
-              <button type="button" className="primary-button" onClick={submitScore}>
-                {text.keepRank.replace('{rank}', String(challenge?.rank ?? '—'))}
-              </button>
+              {isAdmin ? (
+                <input
+                  placeholder={language === 'zh' ? '榜单显示名称（通常为模型名）' : 'Display / Model name'}
+                  value={playerName}
+                  onChange={event => setPlayerName(event.target.value)}
+                />
+              ) : null}
+              <input
+                placeholder={language === 'zh' ? '你的署名（如昵称 / GitHub ID，将展示在榜单）' : 'Your attribution name (shown on ladder)'}
+                value={contributorName}
+                onChange={event => setContributorName(event.target.value)}
+              />
+              <div className="result-two-col">
+                <input
+                  placeholder={language === 'zh' ? '模型名称（如 Claude Opus 5.5）' : 'Model name (e.g. Claude Opus 5.5)'}
+                  value={submitModelName}
+                  onChange={event => setSubmitModelName(event.target.value)}
+                />
+                <input
+                  placeholder={language === 'zh' ? '思考强度（如 xhigh / high / max）' : 'Thinking effort (e.g. high / max)'}
+                  value={submitEffort}
+                  onChange={event => setSubmitEffort(event.target.value)}
+                />
+              </div>
+              <input
+                placeholder={language === 'zh' ? '脚本名称' : 'Script name'}
+                value={scriptName}
+                onChange={event => setScriptName(event.target.value)}
+              />
+              <input
+                placeholder={language === 'zh' ? '战术思路或备注（可选）' : 'Tactic note (optional)'}
+                value={note}
+                onChange={event => setNote(event.target.value)}
+              />
+              {!isAdmin && turnstileEnabled && turnstileSiteKey && (
+                <TurnstileWidget
+                  siteKey={turnstileSiteKey}
+                  action="leaderboard_submit"
+                  resetKey={turnstileResetKey}
+                  language={language}
+                  onTokenChange={setTurnstileToken}
+                />
+              )}
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={submittingScore}
+                  onClick={() => setChallengeResult(false)}
+                >
+                  {text.keepWatching}
+                </button>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={submittingScore || (!isAdmin && turnstileEnabled && !turnstileToken)}
+                  onClick={() => void submitScore()}
+                >
+                  {submittingScore
+                    ? language === 'zh'
+                      ? '提交中…'
+                      : 'Submitting…'
+                    : isAdmin
+                      ? text.keepRank.replace('{rank}', String(challenge?.rank ?? '—'))
+                      : language === 'zh'
+                        ? '✦ 提交人工审核'
+                        : '✦ Submit for Review'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {toast && <div className="toast">{toast}</div>}
     </div>

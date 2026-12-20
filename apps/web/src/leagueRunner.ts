@@ -12,7 +12,6 @@ import type {
   LeagueStandingRow,
 } from '@tankscript/engine';
 import { ArenaController } from './arenaController';
-import type { LeagueWorkerEvent, LeagueWorkerJob } from './leagueWorker';
 
 export interface ActiveLeagueMatch {
   matchIndex: number;
@@ -46,23 +45,38 @@ export interface RunLeagueOptions {
 }
 
 /**
- * Fallback match runner using two isolated ResidentScriptWorkers (`ArenaController`).
- * Invoked only when a single-worker fast match hangs (e.g. a rogue `while(true)` loop),
- * so the offending script hits its 15-consecutive-tick timeout cleanly while the opponent wins by KO.
+ * Runs a single match with strict sandbox isolation: red and blue scripts execute in separate
+ * dedicated Web Workers (never sharing a JS realm with each other or with ArenaEngine), and both
+ * workers are terminated immediately when the match finishes so state or prototype mutations can
+ * never leak across matches.
  */
-async function runIsolatedFallbackMatch(
+async function runIsolatedMatch(
   fixture: LeagueFixture,
   redCode: string,
   blueCode: string,
-  signal?: AbortSignal
+  maxTicks: number,
+  signal?: AbortSignal,
+  onTick?: (tick: number) => void
 ): Promise<LeagueMatchRecord> {
   const started = performance.now();
-  const controller = new ArenaController(redCode, blueCode);
+  const controller = new ArenaController(redCode, blueCode, maxTicks);
+  const onAbort = () => controller.dispose();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let lastReportedTick = 0;
+
   try {
     while (!controller.engine.state.finished) {
       if (signal?.aborted) throw new DOMException('League aborted', 'AbortError');
-      await controller.stepBatch(32, 32);
+      await controller.stepBatch(24, 24);
+      const currentTick = controller.engine.state.tick;
+      if (currentTick - lastReportedTick >= 100 && !controller.engine.state.finished) {
+        lastReportedTick = currentTick;
+        onTick?.(currentTick);
+      }
+      // Yield to keep UI responsive when multiple isolated matches run concurrently.
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
     }
+
     const s = controller.engine.state;
     const reason = s.endReason ?? 'time-limit';
     const scored = scoreLeagueMatch({ winner: s.winner, draw: s.draw, reason });
@@ -88,19 +102,22 @@ async function runIsolatedFallbackMatch(
       durationMs: Math.round(performance.now() - started),
     };
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     controller.dispose();
   }
 }
 
 export async function runLeagueTournament(options: RunLeagueOptions): Promise<LeagueProgressSnapshot> {
-  const { entrants, maxTicks = MAX_TICKS, watchdogMs = 4500, signal, onProgress } = options;
+  const { entrants, maxTicks = MAX_TICKS, signal, onProgress } = options;
   const entrantMap = new Map(entrants.map((e) => [e.id, e]));
   const fixtures = options.fixtures ?? createDoubleRoundRobinSchedule(entrants.map((e) => e.id));
   const total = fixtures.length;
   const startedAt = performance.now();
 
   const hw = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
-  const concurrency = Math.max(1, Math.min(options.concurrency ?? Math.max(2, Math.min(6, hw - 1 || 4)), Math.max(1, total)));
+  // Each match spawns 2 isolated workers (red + blue), so cap concurrent matches sensibly.
+  const defaultConcurrency = Math.max(2, Math.min(4, Math.floor(hw / 2) || 2));
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? defaultConcurrency, Math.max(1, total)));
 
   const completedMatches: LeagueMatchRecord[] = [];
   const activeByMatch = new Map<number, ActiveLeagueMatch>();
@@ -126,173 +143,50 @@ export async function runLeagueTournament(options: RunLeagueOptions): Promise<Le
   const initial = emitProgress();
   if (total === 0) return initial;
 
+  if (signal?.aborted) {
+    throw new DOMException('League aborted', 'AbortError');
+  }
+
   let cursor = 0;
-  const liveWorkers = new Set<Worker>();
-  const fallbackPromises: Promise<void>[] = [];
 
-  return new Promise<LeagueProgressSnapshot>((resolve, reject) => {
-    let settled = false;
+  const runSlot = async (): Promise<void> => {
+    while (cursor < fixtures.length) {
+      if (signal?.aborted) throw new DOMException('League aborted', 'AbortError');
+      const fixture = fixtures[cursor++];
+      activeByMatch.set(fixture.matchIndex, {
+        matchIndex: fixture.matchIndex,
+        round: fixture.round,
+        leg: fixture.leg,
+        redId: fixture.redId,
+        blueId: fixture.blueId,
+        tick: 0,
+      });
+      emitProgress();
 
-    const cleanupAll = () => {
-      for (const w of liveWorkers) w.terminate();
-      liveWorkers.clear();
-    };
+      const red = entrantMap.get(fixture.redId)!;
+      const blue = entrantMap.get(fixture.blueId)!;
+      const record = await runIsolatedMatch(
+        fixture,
+        red.scriptCode,
+        blue.scriptCode,
+        maxTicks,
+        signal,
+        (tick) => {
+          const entry = activeByMatch.get(fixture.matchIndex);
+          if (entry) {
+            entry.tick = tick;
+            emitProgress();
+          }
+        }
+      );
 
-    const fail = (err: unknown) => {
-      if (settled) return;
-      settled = true;
-      cleanupAll();
-      reject(err);
-    };
-
-    const checkDone = () => {
-      if (settled) return;
-      if (completedMatches.length >= total) {
-        settled = true;
-        cleanupAll();
-        resolve(emitProgress());
-      }
-    };
-
-    if (signal?.aborted) {
-      fail(new DOMException('League aborted', 'AbortError'));
-      return;
-    }
-    signal?.addEventListener(
-      'abort',
-      () => fail(new DOMException('League aborted', 'AbortError')),
-      { once: true }
-    );
-
-    const recordCompleted = (record: LeagueMatchRecord) => {
-      if (settled) return;
-      activeByMatch.delete(record.matchIndex);
+      activeByMatch.delete(fixture.matchIndex);
       completedMatches.push(record);
       latestMatch = record;
       emitProgress();
-      checkDone();
-    };
-
-    const spawnPoolSlot = () => {
-      if (settled) return;
-      const worker = new Worker(new URL('./leagueWorker.ts', import.meta.url), { type: 'module' });
-      liveWorkers.add(worker);
-      let currentFixture: LeagueFixture | null = null;
-      let watchdogTimer: number | null = null;
-
-      const clearWatchdog = () => {
-        if (watchdogTimer !== null) {
-          window.clearTimeout(watchdogTimer);
-          watchdogTimer = null;
-        }
-      };
-
-      const armWatchdog = (fixture: LeagueFixture) => {
-        clearWatchdog();
-        watchdogTimer = window.setTimeout(() => {
-          if (settled || currentFixture?.matchIndex !== fixture.matchIndex) return;
-          // Worker hung (infinite loop in one of the two scripts): terminate, replace slot, and isolate culprit.
-          liveWorkers.delete(worker);
-          worker.terminate();
-          currentFixture = null;
-          spawnPoolSlot();
-
-          const red = entrantMap.get(fixture.redId)!;
-          const blue = entrantMap.get(fixture.blueId)!;
-          const p = runIsolatedFallbackMatch(fixture, red.scriptCode, blue.scriptCode, signal)
-            .then((rec) => recordCompleted(rec))
-            .catch((err) => fail(err));
-          fallbackPromises.push(p);
-        }, watchdogMs);
-      };
-
-      const dispatchNext = () => {
-        if (settled) return;
-        if (cursor >= fixtures.length) {
-          clearWatchdog();
-          liveWorkers.delete(worker);
-          worker.terminate();
-          return;
-        }
-        const fixture = fixtures[cursor++];
-        currentFixture = fixture;
-        activeByMatch.set(fixture.matchIndex, {
-          matchIndex: fixture.matchIndex,
-          round: fixture.round,
-          leg: fixture.leg,
-          redId: fixture.redId,
-          blueId: fixture.blueId,
-          tick: 0,
-        });
-        armWatchdog(fixture);
-        const red = entrantMap.get(fixture.redId)!;
-        const blue = entrantMap.get(fixture.blueId)!;
-        const job: LeagueWorkerJob = {
-          type: 'run-match',
-          fixture,
-          redCode: red.scriptCode,
-          blueCode: blue.scriptCode,
-          maxTicks,
-        };
-        worker.postMessage(job);
-      };
-
-      worker.onmessage = (event: MessageEvent<LeagueWorkerEvent>) => {
-        if (settled) return;
-        const msg = event.data;
-        if (!msg) return;
-        if (msg.type === 'heartbeat') {
-          if (currentFixture && msg.matchIndex === currentFixture.matchIndex) {
-            armWatchdog(currentFixture);
-            const entry = activeByMatch.get(msg.matchIndex);
-            if (entry) entry.tick = msg.tick;
-          }
-          return;
-        }
-        if (msg.type === 'match-done') {
-          clearWatchdog();
-          currentFixture = null;
-          recordCompleted(msg.record);
-          dispatchNext();
-          return;
-        }
-        if (msg.type === 'worker-error') {
-          const failedFixture = currentFixture;
-          clearWatchdog();
-          currentFixture = null;
-          if (failedFixture) {
-            const red = entrantMap.get(failedFixture.redId)!;
-            const blue = entrantMap.get(failedFixture.blueId)!;
-            void runIsolatedFallbackMatch(failedFixture, red.scriptCode, blue.scriptCode, signal)
-              .then((rec) => recordCompleted(rec))
-              .catch((err) => fail(err));
-          }
-          dispatchNext();
-        }
-      };
-
-      worker.onerror = () => {
-        const failedFixture = currentFixture;
-        clearWatchdog();
-        liveWorkers.delete(worker);
-        worker.terminate();
-        currentFixture = null;
-        if (settled) return;
-        spawnPoolSlot();
-        if (failedFixture) {
-          const red = entrantMap.get(failedFixture.redId)!;
-          const blue = entrantMap.get(failedFixture.blueId)!;
-          void runIsolatedFallbackMatch(failedFixture, red.scriptCode, blue.scriptCode, signal)
-            .then((rec) => recordCompleted(rec))
-            .catch((err) => fail(err));
-        }
-      };
-
-      dispatchNext();
-    };
-
-    for (let i = 0; i < concurrency; i++) {
-      spawnPoolSlot();
     }
-  });
+  };
+
+  await Promise.all(Array.from({ length: concurrency }, () => runSlot()));
+  return emitProgress();
 }

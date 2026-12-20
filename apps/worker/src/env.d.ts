@@ -23,6 +23,16 @@ export interface Env {
   DB: D1Database;
   ASSETS: AssetsFetcher;
   ADMIN_TOKEN?: string;
+  /** Secret used to sign anonymous HttpOnly identity cookies and stateless challenge tokens. */
+  ANON_COOKIE_SECRET?: string;
+  /** Cloudflare Turnstile site key exposed via /api/config. */
+  TURNSTILE_SITE_KEY?: string;
+  /** Cloudflare Turnstile secret key used for server-side siteverify. */
+  TURNSTILE_SECRET?: string;
+  /** Comma-separated allowed Turnstile hostnames. */
+  TURNSTILE_HOSTNAMES?: string;
+  /** Optional comma-separated list of extra allowed CORS origins (same-origin is always allowed). */
+  ALLOWED_ORIGINS?: string;
 }
 
 declare global {

@@ -201,12 +201,14 @@ export class ArenaEngine {
     const red = commands.red ?? {}, blue = commands.blue ?? {};
     this.collectLogs('red', red); this.collectLogs('blue', blue);
     // Spawns alternate between teams so neither side gets systematic priority.
-    const rs = red.spawns ?? [], bs = blue.spawns ?? [];
+    const rs = Array.isArray(red.spawns) ? red.spawns.slice(0, 64) : [];
+    const bs = Array.isArray(blue.spawns) ? blue.spawns.slice(0, 64) : [];
     for (let i = 0; i < Math.max(rs.length, bs.length); i++) {
       if (rs[i]) this.spawn('red', rs[i].nodeId, rs[i].unitType);
       if (bs[i]) this.spawn('blue', bs[i].nodeId, bs[i].unitType);
     }
-    const ra = this.dedupe('red', red.actions ?? []), ba = this.dedupe('blue', blue.actions ?? []);
+    const ra = this.dedupe('red', Array.isArray(red.actions) ? red.actions.slice(0, 600) : []);
+    const ba = this.dedupe('blue', Array.isArray(blue.actions) ? blue.actions.slice(0, 600) : []);
     // Movement first for both teams, then simultaneous fire, so command order does not decide fights.
     for (const a of [...ra, ...ba]) this.move(a);
     // Shells and missiles in flight advance after movement (so dodging works), before this tick's new shots.
@@ -250,7 +252,7 @@ export class ArenaEngine {
   }
 
   private collectLogs(team: Team, commands: ScriptCommands) {
-    if (commands.logs) for (const log of commands.logs.slice(0, 5)) this.logs.push(`[${team}] ${String(log).slice(0, 300)}`);
+    if (Array.isArray(commands.logs)) for (const log of commands.logs.slice(0, 5)) this.logs.push(`[${team}] ${String(log).slice(0, 300)}`);
     if (this.logs.length > 500) this.logs.splice(0, this.logs.length - 500);
   }
 
@@ -272,7 +274,7 @@ export class ArenaEngine {
   private findUnit(id: string) { return this.state.units.find((u) => u.id === id); }
 
   private spawn(team: Team, nodeId: string, type: UnitType): UnitState | null {
-    const cfg = UNIT_CONFIGS[type];
+    const cfg = typeof type === 'string' && Object.prototype.hasOwnProperty.call(UNIT_CONFIGS, type) ? UNIT_CONFIGS[type] : undefined;
     if (!cfg || this.state.resources[team] < cfg.cost || this.state.units.filter((u) => u.team === team && u.hp > 0).length >= MAX_UNITS) return null;
     const base = this.state.bases[team];
     const node: { x: number; y: number; spawnCooldown: number } | null = nodeId === base.id ? base : this.state.resourceNodes.find((n) => n.id === nodeId && n.owner === team) ?? null;

@@ -6,9 +6,12 @@ export interface TopBarProps {
   language: TopBarLanguage
   isAdmin: boolean
   leagueModalOpen: boolean
+  reviewModalOpen?: boolean
+  pendingReviewCount?: number
   serverOnline?: boolean
   onSelectView: (view: TopBarView) => void
   onOpenLeague: () => void
+  onOpenReview?: () => void
   onLogoutAdmin: () => void
   onToggleLanguage: () => void
 }
@@ -18,6 +21,7 @@ const TOPBAR_COPY = {
     arena: '战场观战',
     workbench: '脚本工作台',
     league: '🏆 一键联赛',
+    review: '📋 审核队列',
     online: '在线',
     offline: '离线',
     onlineTip: '服务在线 · 已连接排行榜服务',
@@ -31,6 +35,7 @@ const TOPBAR_COPY = {
     arena: 'Battlefield',
     workbench: 'AI Script Lab',
     league: '🏆 League',
+    review: '📋 Review Queue',
     online: 'Online',
     offline: 'Offline',
     onlineTip: 'Server online · Leaderboard connected',
@@ -47,9 +52,12 @@ export function TopBar({
   language,
   isAdmin,
   leagueModalOpen,
+  reviewModalOpen = false,
+  pendingReviewCount = 0,
   serverOnline = true,
   onSelectView,
   onOpenLeague,
+  onOpenReview,
   onLogoutAdmin,
   onToggleLanguage,
 }: TopBarProps) {
@@ -67,14 +75,14 @@ export function TopBar({
       <nav className="top-nav" aria-label={language === 'zh' ? '主导航' : 'Primary navigation'}>
         <button
           type="button"
-          className={activeView === 'arena' && !leagueModalOpen ? 'active' : ''}
+          className={activeView === 'arena' && !leagueModalOpen && !reviewModalOpen ? 'active' : ''}
           onClick={() => onSelectView('arena')}
         >
           {copy.arena}
         </button>
         <button
           type="button"
-          className={activeView === 'workbench' && !leagueModalOpen ? 'active' : ''}
+          className={activeView === 'workbench' && !leagueModalOpen && !reviewModalOpen ? 'active' : ''}
           onClick={() => onSelectView('workbench')}
         >
           {copy.workbench}
@@ -87,6 +95,17 @@ export function TopBar({
             title={copy.league}
           >
             {copy.league}
+          </button>
+        )}
+        {isAdmin && onOpenReview && (
+          <button
+            type="button"
+            className={reviewModalOpen ? 'active' : ''}
+            onClick={onOpenReview}
+            title={copy.review}
+          >
+            {copy.review}
+            {pendingReviewCount > 0 && <span className="nav-badge">{pendingReviewCount}</span>}
           </button>
         )}
       </nav>

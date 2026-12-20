@@ -108,7 +108,7 @@ export function ArenaStatusCard({
     .join(' · ')
 
   const canClaimRank = Boolean(
-    challenge && isAdmin && outcome && outcome.winner === 'red' && !outcome.draw,
+    challenge && outcome && outcome.winner === 'red' && !outcome.draw,
   )
 
   return (
@@ -230,10 +230,18 @@ export function ArenaStatusCard({
                 className="primary-button challenge-strip-btn"
                 onClick={onOpenChallengeResult}
               >
-                {copy.claimRank}
+                {isAdmin
+                  ? copy.claimRank
+                  : language === 'zh'
+                    ? '✦ 投稿审核'
+                    : '✦ Submit Review'}
               </button>
             )}
-            {!isAdmin && <span className="challenge-guest-tag">{copy.guestOnly}</span>}
+            {!isAdmin && !canClaimRank && (
+              <span className="challenge-guest-tag">
+                {language === 'zh' ? '获胜可投稿' : 'Win to submit'}
+              </span>
+            )}
             {outcome && (
               <button
                 type="button"

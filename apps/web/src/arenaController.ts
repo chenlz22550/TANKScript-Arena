@@ -1,4 +1,13 @@
-import { ArenaEngine, BASIC_CAPTURE_SCRIPT, STRATEGIC_CHARGE_THRESHOLD, incomePerSec, strategicChargeRate } from '@tankscript/engine'
+import {
+  ArenaEngine,
+  BASIC_CAPTURE_SCRIPT,
+  MAX_TICKS,
+  STRATEGIC_CHARGE_THRESHOLD,
+  createInitialState,
+  incomePerSec,
+  sanitizeScriptCommands,
+  strategicChargeRate,
+} from '@tankscript/engine'
 import type { ArenaState, MatchPhase, MatchResult, ScriptCommands, ScriptState, Team, TeamCombatStats } from '@tankscript/engine'
 
 export interface WorkerTickResult {
@@ -83,12 +92,15 @@ type WorkerMessage =
   | { type: 'result'; commands: ScriptCommands; elapsedMs: number; timedOut: boolean }
   | { type: 'error'; message: string; stack?: string }
 
+const INIT_TIMEOUT_MS = 3000
+
 class ResidentScriptWorker {
   private readonly worker: Worker
   private ready: Promise<void>
   private resolveReady: (() => void) | null = null
   private rejectReady: ((error: Error) => void) | null = null
-  private pending: { resolve: (result: WorkerTickResult) => void; timer: number } | null = null
+  private initTimer: number | null = null
+  private pending: { resolve: (result: WorkerTickResult) => void; timer: number; startedAt: number; timeoutMs: number } | null = null
 
   constructor(source: string) {
     this.worker = new Worker(new URL('./scriptWorker.ts', import.meta.url), { type: 'module' })
@@ -96,11 +108,20 @@ class ResidentScriptWorker {
       this.resolveReady = resolve
       this.rejectReady = reject
     })
+    this.initTimer = window.setTimeout(() => {
+      this.initTimer = null
+      this.rejectReady?.(new Error(`script init exceeded ${INIT_TIMEOUT_MS}ms`))
+      this.resolveReady = null
+      this.rejectReady = null
+      this.worker.terminate()
+    }, INIT_TIMEOUT_MS)
     this.worker.onmessage = (event: MessageEvent<WorkerMessage>) => this.handleMessage(event.data)
     this.worker.onerror = (event) => {
+      this.clearInitTimer()
       const error = new Error(event.message || 'Worker failed')
       this.rejectReady?.(error)
       this.rejectReady = null
+      this.resolveReady = null
       if (this.pending) {
         window.clearTimeout(this.pending.timer)
         this.pending.resolve({ commands: {}, elapsedMs: 25, error: error.message, timedOut: true })
@@ -110,15 +131,26 @@ class ResidentScriptWorker {
     this.worker.postMessage({ type: 'init', code: source })
   }
 
+  private clearInitTimer() {
+    if (this.initTimer !== null) {
+      window.clearTimeout(this.initTimer)
+      this.initTimer = null
+    }
+  }
+
   private handleMessage(message: WorkerMessage) {
+    if (!message || typeof message !== 'object') return
     if (message.type === 'ready') {
+      this.clearInitTimer()
       this.resolveReady?.()
       this.resolveReady = null
       this.rejectReady = null
       return
     }
     if (message.type === 'error' && !this.pending) {
+      this.clearInitTimer()
       this.rejectReady?.(new Error(message.message))
+      this.resolveReady = null
       this.rejectReady = null
       return
     }
@@ -126,25 +158,46 @@ class ResidentScriptWorker {
     window.clearTimeout(this.pending.timer)
     const pending = this.pending
     this.pending = null
-    if (message.type === 'result') pending.resolve({ commands: message.commands, elapsedMs: message.elapsedMs, timedOut: message.timedOut })
-    else pending.resolve({ commands: {}, elapsedMs: 25, error: message.message, timedOut: false })
+    if (message.type === 'result') {
+      const hostElapsed = Math.max(0, performance.now() - pending.startedAt)
+      const workerElapsed = typeof message.elapsedMs === 'number' && Number.isFinite(message.elapsedMs) && message.elapsedMs >= 0
+        ? message.elapsedMs
+        : hostElapsed
+      // Re-validate commands in the trusted host realm to defeat in-worker prototype pollution.
+      try {
+        const commands = sanitizeScriptCommands(message.commands)
+        const timedOut = Boolean(message.timedOut) || workerElapsed > pending.timeoutMs || hostElapsed > pending.timeoutMs + 10
+        pending.resolve({ commands, elapsedMs: workerElapsed, timedOut })
+      } catch (err) {
+        pending.resolve({
+          commands: {},
+          elapsedMs: workerElapsed,
+          error: err instanceof Error ? err.message : String(err),
+          timedOut: false,
+        })
+      }
+    } else {
+      pending.resolve({ commands: {}, elapsedMs: 25, error: message.message, timedOut: false })
+    }
   }
 
   async tick(state: ScriptState, timeoutMs = 25): Promise<WorkerTickResult> {
     await this.ready
     if (this.pending) throw new Error('Worker tick overlap')
     return new Promise<WorkerTickResult>((resolve) => {
+      const startedAt = performance.now()
       const timer = window.setTimeout(() => {
         this.pending = null
         resolve({ commands: {}, elapsedMs: timeoutMs, error: `script exceeded ${timeoutMs}ms`, timedOut: true })
         this.worker.terminate()
       }, timeoutMs)
-      this.pending = { resolve, timer }
+      this.pending = { resolve, timer, startedAt, timeoutMs }
       this.worker.postMessage({ type: 'tick', state })
     })
   }
 
   dispose() {
+    this.clearInitTimer()
     if (this.rejectReady) {
       this.rejectReady(new Error('worker disposed'))
       this.resolveReady = null
@@ -201,8 +254,8 @@ export class ArenaController {
     blue: { elapsedMs: 0, peakMs: 0 },
   }
 
-  constructor(redScript: string, blueScript = BASIC_CAPTURE_SCRIPT) {
-    this.engine = new ArenaEngine()
+  constructor(redScript: string, blueScript = BASIC_CAPTURE_SCRIPT, maxTicks = MAX_TICKS) {
+    this.engine = new ArenaEngine(createInitialState(maxTicks))
     this.workers = {
       red: new ResidentScriptWorker(redScript),
       blue: new ResidentScriptWorker(blueScript),
@@ -233,9 +286,19 @@ export class ArenaController {
     this.timing.red.peakMs = Math.max(this.timing.red.peakMs, red.elapsedMs)
     this.timing.blue.elapsedMs = blue.elapsedMs
     this.timing.blue.peakMs = Math.max(this.timing.blue.peakMs, blue.elapsedMs)
-    const redResult = this.engine.registerScriptTiming('red', red.timedOut ? 26 : red.elapsedMs, Boolean(red.error && !red.timedOut))
+    const redFatal = Boolean(red.error && !red.timedOut)
+    const blueFatal = Boolean(blue.error && !blue.timedOut)
+    if (redFatal && blueFatal) {
+      s.winner = null
+      s.loser = null
+      s.endReason = 'script-error'
+      s.finished = true
+      s.draw = true
+      return { winner: null, loser: null, reason: 'script-error', tick: s.tick, finished: true, draw: true }
+    }
+    const redResult = this.engine.registerScriptTiming('red', red.timedOut ? 26 : red.elapsedMs, redFatal)
     if (redResult.finished) return redResult
-    const blueResult = this.engine.registerScriptTiming('blue', blue.timedOut ? 26 : blue.elapsedMs, Boolean(blue.error && !blue.timedOut))
+    const blueResult = this.engine.registerScriptTiming('blue', blue.timedOut ? 26 : blue.elapsedMs, blueFatal)
     if (blueResult.finished) return blueResult
     return this.engine.step({ red: red.commands, blue: blue.commands })
   }
