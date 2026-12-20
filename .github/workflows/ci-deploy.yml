@@ -40,14 +40,14 @@ jobs:
       - name: Lint codebase with Biome
         run: npm run lint
 
+      - name: Build engine, shared, web & worker
+        run: npm run build
+
       - name: Typecheck all workspaces
         run: npm run typecheck
 
       - name: Run unit tests
         run: npm run test
-
-      - name: Build engine, shared, web & worker
-        run: npm run build
 
       - name: Dry-run Cloudflare deployment bundle check
         run: npm run deploy:dry-run
