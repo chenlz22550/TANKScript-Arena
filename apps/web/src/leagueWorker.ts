@@ -8,7 +8,8 @@ import {
   sanitizeScriptCommands,
   scoreLeagueMatch,
 } from '@tankscript/engine';
-import type { EndReason, LeagueFixture, LeagueMatchRecord, ScriptCommands, ScriptState, Team } from '@tankscript/engine';
+import type { EndReason, LeagueFixture, LeagueMatchRecord, ScriptCommands, Team } from '@tankscript/engine';
+import { compileSandboxedScript, lockDownGlobals } from './sandbox';
 
 export interface LeagueWorkerJob {
   type: 'run-match';
@@ -24,62 +25,9 @@ export type LeagueWorkerEvent =
   | { type: 'worker-error'; matchIndex: number; message: string };
 
 const workerScope = self as DedicatedWorkerGlobalScope;
+// Capture host primitives before any user code runs; globals are locked down below.
 const post: (message: LeagueWorkerEvent) => void = workerScope.postMessage.bind(workerScope);
-
-const SENSITIVE_GLOBALS = [
-  'postMessage', 'onmessage', 'onmessageerror', 'onerror', 'close', 'addEventListener', 'removeEventListener', 'dispatchEvent',
-  'navigator', 'location', 'origin', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'requestAnimationFrame',
-  'indexedDB', 'caches', 'fetch', 'XMLHttpRequest', 'WebSocket', 'WebTransport', 'EventSource', 'importScripts',
-  'Worker', 'SharedWorker', 'BroadcastChannel', 'MessageChannel', 'MessagePort', 'FileReader', 'FileReaderSync', 'Request', 'Response',
-] as const;
-
-function blocked(name: string) {
-  return function blockedApi() {
-    throw new Error(`${name} is disabled inside TANKScript Arena sandbox`);
-  };
-}
-
-function lockDownGlobals() {
-  for (const name of SENSITIVE_GLOBALS) {
-    const stub = blocked(name);
-    let target: object | null = workerScope;
-    while (target && target !== Object.prototype) {
-      if (Object.prototype.hasOwnProperty.call(target, name)) {
-        try {
-          Object.defineProperty(target, name, { get: () => stub, set: () => undefined, configurable: false });
-        } catch {
-          /* non-configurable */
-        }
-      }
-      target = Object.getPrototypeOf(target);
-    }
-    try {
-      Object.defineProperty(workerScope, name, { get: () => stub, set: () => undefined, configurable: false });
-    } catch {
-      /* already locked */
-    }
-  }
-}
-
-type TickFn = (state: ScriptState) => unknown;
-
-function compileSandboxedScript(code: string): { fn: TickFn | null; error?: string } {
-  try {
-    const sandbox = Object.create(null) as { onTick?: unknown };
-    const shadowed = ['self', 'globalThis', 'window', ...SENSITIVE_GLOBALS];
-    const evaluate = new Function(
-      ...shadowed,
-      `${code}\n;return self.onTick ?? (typeof onTick === 'function' ? onTick : undefined);`
-    );
-    const candidate = evaluate(sandbox, sandbox, undefined, ...SENSITIVE_GLOBALS.map((name) => blocked(name)));
-    if (typeof candidate !== 'function') {
-      return { fn: null, error: '脚本必须定义 self.onTick(state) 或 onTick(state)' };
-    }
-    return { fn: candidate as TickFn };
-  } catch (err) {
-    return { fn: null, error: err instanceof Error ? err.message : String(err) };
-  }
-}
+const perfNow: () => number = performance.now.bind(performance);
 
 function buildRecord(
   fixture: LeagueFixture,
@@ -116,22 +64,22 @@ function buildRecord(
 }
 
 function runMatch(job: LeagueWorkerJob): LeagueMatchRecord {
-  const started = performance.now();
+  const started = perfNow();
   const maxTicks = job.maxTicks ?? MAX_TICKS;
   const engine = new ArenaEngine(createInitialState(maxTicks));
   const redCompiled = compileSandboxedScript(job.redCode);
   const blueCompiled = compileSandboxedScript(job.blueCode);
 
   if (!redCompiled.fn && !blueCompiled.fn) {
-    return buildRecord(job.fixture, engine, { winner: null, draw: true, reason: 'script-error' }, performance.now() - started);
+    return buildRecord(job.fixture, engine, { winner: null, draw: true, reason: 'script-error' }, perfNow() - started);
   }
   if (!redCompiled.fn) {
     engine.registerScriptTiming('red', 0, true);
-    return buildRecord(job.fixture, engine, null, performance.now() - started);
+    return buildRecord(job.fixture, engine, null, perfNow() - started);
   }
   if (!blueCompiled.fn) {
     engine.registerScriptTiming('blue', 0, true);
-    return buildRecord(job.fixture, engine, null, performance.now() - started);
+    return buildRecord(job.fixture, engine, null, perfNow() - started);
   }
 
   const redFn = redCompiled.fn;
@@ -143,27 +91,27 @@ function runMatch(job: LeagueWorkerJob): LeagueMatchRecord {
 
     let redCommands: ScriptCommands = {};
     let redFatal = false;
-    const r0 = performance.now();
+    const r0 = perfNow();
     try {
       redCommands = sanitizeScriptCommands(redFn(redState));
     } catch {
       redFatal = true;
     }
-    const redElapsed = performance.now() - r0;
+    const redElapsed = perfNow() - r0;
 
     let blueCommands: ScriptCommands = {};
     let blueFatal = false;
-    const b0 = performance.now();
+    const b0 = perfNow();
     try {
       blueCommands = sanitizeScriptCommands(blueFn(blueState));
     } catch {
       blueFatal = true;
     }
-    const blueElapsed = performance.now() - b0;
+    const blueElapsed = perfNow() - b0;
 
     // Symmetric simultaneous crash handling: neither side gets a check-order advantage.
     if (redFatal && blueFatal) {
-      return buildRecord(job.fixture, engine, { winner: null, draw: true, reason: 'script-error' }, performance.now() - started);
+      return buildRecord(job.fixture, engine, { winner: null, draw: true, reason: 'script-error' }, perfNow() - started);
     }
 
     const rRes = engine.registerScriptTiming('red', redElapsed, redFatal);
@@ -178,7 +126,7 @@ function runMatch(job: LeagueWorkerJob): LeagueMatchRecord {
     }
   }
 
-  return buildRecord(job.fixture, engine, null, performance.now() - started);
+  return buildRecord(job.fixture, engine, null, perfNow() - started);
 }
 
 workerScope.addEventListener('message', (event: MessageEvent<LeagueWorkerJob>) => {
@@ -196,6 +144,6 @@ workerScope.addEventListener('message', (event: MessageEvent<LeagueWorkerJob>) =
   }
 });
 
-lockDownGlobals();
+lockDownGlobals(workerScope);
 
 export {};
