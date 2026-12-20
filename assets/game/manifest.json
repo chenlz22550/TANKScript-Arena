@@ -1,0 +1,48 @@
+{
+  "name": "TANKScript Arena generated game art",
+  "generatedWith": "built-in image_gen",
+  "terrain": {
+    "path": "/assets/game/terrain-atlas.png",
+    "sourcePath": "assets/game/terrain-atlas-generated.png",
+    "atlasSize": [1024, 1024],
+    "grid": [4, 4],
+    "tileSize": [256, 256],
+    "tiles": [
+      { "index": 0, "name": "metal-floor" },
+      { "index": 1, "name": "concrete-floor" },
+      { "index": 2, "name": "mountain" },
+      { "index": 3, "name": "bunker-wall" },
+      { "index": 4, "name": "sand" },
+      { "index": 5, "name": "grass" },
+      { "index": 6, "name": "red-resource-pad" },
+      { "index": 7, "name": "blue-resource-pad" },
+      { "index": 8, "name": "capture-pad" },
+      { "index": 9, "name": "crater" },
+      { "index": 10, "name": "water" },
+      { "index": 11, "name": "fog" },
+      { "index": 12, "name": "grated-floor" },
+      { "index": 13, "name": "rocky-ground" },
+      { "index": 14, "name": "swamp" },
+      { "index": 15, "name": "ice" }
+    ],
+    "canvasUsage": "const sx = (index % 4) * 256; const sy = Math.floor(index / 4) * 256; ctx.drawImage(atlas, sx, sy, 256, 256, dx, dy, tileSize, tileSize);"
+  },
+  "units": {
+    "frames": ["idle", "move", "fire", "cooldown"],
+    "grid": [4, 3],
+    "frameSize": [256, 256],
+    "red": {
+      "path": "/assets/game/tanks-red-sprites.png",
+      "sourcePath": "assets/game/tanks-red-sprites-generated.png",
+      "rows": { "light": 0, "medium": 1, "heavy": 2 },
+      "transparent": true
+    },
+    "blue": {
+      "path": "/assets/game/tanks-blue-sprites.png",
+      "sourcePath": "assets/game/tanks-blue-sprites-generated.png",
+      "rows": { "light": 0, "medium": 1, "heavy": 2 },
+      "transparent": true
+    },
+    "canvasUsage": "const sx = frame * 256; const sy = unitRow * 256; ctx.drawImage(sprite, sx, sy, 256, 256, x - size, y - size, size * 2, size * 2);"
+  }
+}

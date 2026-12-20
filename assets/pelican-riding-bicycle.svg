@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+  <title id="title">骑自行车的鹈鹕</title>
+  <desc id="desc">一只戴着头盔的鹈鹕骑着复古自行车，背景是晴朗的天空、云朵和海边。</desc>
+
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9ddfff"/>
+      <stop offset="1" stop-color="#e9f8ff"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#68c8d4"/>
+      <stop offset="1" stop-color="#2aa7bc"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fffdf7"/>
+      <stop offset="1" stop-color="#dbe4e6"/>
+    </linearGradient>
+    <linearGradient id="beak" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f6bd42"/>
+      <stop offset="1" stop-color="#e98625"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#155368" flood-opacity=".18"/>
+    </filter>
+  </defs>
+
+  <!-- 天空与海面 -->
+  <rect width="1200" height="800" rx="34" fill="url(#sky)"/>
+  <circle cx="1012" cy="132" r="62" fill="#ffe58a" opacity=".95"/>
+  <g fill="#fff" opacity=".78">
+    <path d="M118 162c17-31 61-32 80-2 10-11 27-18 45-18 31 0 56 22 60 51H84c3-20 17-31 34-31z"/>
+    <path d="M824 232c13-24 48-25 63-2 8-9 22-14 36-14 25 0 45 18 48 41H796c2-15 12-25 28-25z"/>
+  </g>
+  <path d="M0 567c194-47 335-22 502 5 205 33 403 19 698-29v257H0z" fill="url(#sea)"/>
+  <path d="M0 607c185-43 351-23 500 4 235 43 416 21 700-29" fill="none" stroke="#b7eef0" stroke-width="9" stroke-linecap="round" opacity=".75"/>
+  <path d="M77 682c144-28 259-14 387 8M778 674c95-13 194-8 302 10" fill="none" stroke="#8ee1e0" stroke-width="7" stroke-linecap="round" opacity=".7"/>
+
+  <!-- 地面阴影 -->
+  <ellipse cx="600" cy="706" rx="365" ry="26" fill="#14566b" opacity=".18"/>
+
+  <!-- 自行车 -->
+  <g filter="url(#shadow)">
+    <g fill="none" stroke="#263f52" stroke-width="11">
+      <circle cx="365" cy="615" r="101" fill="#e9f6f6" stroke="#263f52"/>
+      <circle cx="812" cy="615" r="101" fill="#e9f6f6" stroke="#263f52"/>
+      <path d="M365 615 506 428l150 187H365z"/>
+      <path d="M506 428 812 615M506 428l-18-66M812 615 765 402M765 402h66"/>
+      <path d="M478 404h-60M762 402l28-25"/>
+      <path d="M506 615h-26M506 615l32 27M506 615l-28 28"/>
+    </g>
+    <g fill="none" stroke="#e87943" stroke-width="8" stroke-linecap="round">
+      <path d="M365 615 506 428l150 187"/>
+      <path d="M506 615H365M506 615h306"/>
+    </g>
+    <g fill="none" stroke="#8fb8c1" stroke-width="3" opacity=".9">
+      <path d="M365 615 812 615M365 615 506 428M365 615 812 615M812 615 506 428"/>
+      <path d="M365 514v202M264 615h202M812 514v202M711 615h202"/>
+    </g>
+    <path d="M405 402h86" stroke="#263f52" stroke-width="16" stroke-linecap="round"/>
+    <path d="M768 377h61" stroke="#263f52" stroke-width="13" stroke-linecap="round"/>
+  </g>
+
+  <!-- 鹈鹕身体 -->
+  <g filter="url(#shadow)">
+    <path d="M483 404c-35-70-11-160 55-197 48-27 119-15 151 29 25 34 24 74 12 111-12 38-4 83 27 119 20 23 30 51 16 70-17 24-55 21-84 3-43-27-74-63-116-83-22-10-47-22-61-52z" fill="url(#body)" stroke="#263f52" stroke-width="9"/>
+    <path d="M568 247c-42 26-63 72-60 122 3 44 32 69 60 80 12-39 8-72-5-106-13-35-15-65 5-96z" fill="#b7c8cc" opacity=".78"/>
+    <path d="M650 273c29 24 37 59 26 94-10 31-6 59 12 84" fill="none" stroke="#a7bdc3" stroke-width="15" stroke-linecap="round"/>
+    <path d="M536 407c-8 50-20 93-49 141" fill="none" stroke="#263f52" stroke-width="17" stroke-linecap="round"/>
+    <path d="M640 419c-3 67 8 112 45 157" fill="none" stroke="#263f52" stroke-width="17" stroke-linecap="round"/>
+
+    <!-- 头部与头盔 -->
+    <ellipse cx="605" cy="187" rx="76" ry="72" fill="#fffdf7" stroke="#263f52" stroke-width="9"/>
+    <path d="M542 181c3-51 39-86 80-86 43 0 75 30 80 77-43-23-102-22-160 9z" fill="#ef6d55" stroke="#263f52" stroke-width="9"/>
+    <path d="M555 150c29-28 72-38 111-24" fill="none" stroke="#ffb27b" stroke-width="12" stroke-linecap="round"/>
+    <path d="M677 179c-10 41-35 65-72 69" fill="none" stroke="#c8d7d9" stroke-width="12" stroke-linecap="round"/>
+
+    <!-- 眼睛与鹈鹕大嘴 -->
+    <circle cx="626" cy="183" r="10" fill="#263f52"/>
+    <circle cx="630" cy="179" r="3" fill="#fff"/>
+    <path d="M661 203c67-19 150-13 218 8-56 17-121 24-184 14-18-3-27-12-34-22z" fill="url(#beak)" stroke="#263f52" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M662 225c46 11 105 7 164-4-49 35-111 42-164 19-12-5-13-11 0-15z" fill="#f6a05b" stroke="#263f52" stroke-width="7"/>
+    <path d="M701 211c35 2 72 1 109-4" fill="none" stroke="#c86b2d" stroke-width="5" stroke-linecap="round"/>
+
+    <!-- 翅膀与脚 -->
+    <path d="M562 302c-31 34-48 77-41 113 4 21 17 30 33 24 29-11 51-62 55-108" fill="#d0dde0" stroke="#263f52" stroke-width="9"/>
+    <path d="M514 425c-10 27-20 48-30 63M636 439c6 26 15 48 28 67" fill="none" stroke="#e6a23f" stroke-width="11" stroke-linecap="round"/>
+    <path d="M480 487l-27 9M481 487l-23 18M481 487l-11 23M664 506l-25 7M665 506l-20 17M665 506l-7 22" fill="none" stroke="#e6a23f" stroke-width="8" stroke-linecap="round"/>
+  </g>
+
+  <!-- 前景小装饰 -->
+  <g fill="#f8cf62" opacity=".9">
+    <circle cx="143" cy="707" r="7"/>
+    <circle cx="1056" cy="731" r="8"/>
+    <circle cx="1110" cy="690" r="5"/>
+  </g>
+  <path d="M170 741c19-20 44-20 63 0M1018 752c19-20 44-20 63 0" fill="none" stroke="#f8cf62" stroke-width="7" stroke-linecap="round"/>
+</svg>

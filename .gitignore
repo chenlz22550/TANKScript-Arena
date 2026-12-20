@@ -1,0 +1,14 @@
+node_modules
+.DS_Store
+dist
+coverage
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.tsbuildinfo

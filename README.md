@@ -1,0 +1,158 @@
+# TANKScript Arena
+
+**TANKScript Arena** 是一款由 JavaScript AI 脚本驱动的 **150×150 三维自动坦克对抗竞技场**。玩家编写（或让任意大模型生成）`onTick(state)` 战术脚本，双方在独立 Web Worker 沙箱中每帧输出原子移动、开火与生产指令，并在 Three.js 3D 沙盘战场或无头极速模式中自动决胜。
+
+---
+
+## 核心特性
+
+- **Three.js 3D 沙盘战场与真实弹道**：支持三维倾斜/垂直俯视切换、拖拽平移与滚轮缩放、战争迷雾（上帝视角 / 红方迷雾 / 蓝方迷雾）、掩体遮挡、高地加成与 3D 弹道渲染。
+- **⚡ 无头极速模拟**：跳过 3D 渲染，使用完整确定性物理引擎与双独立沙箱在约 1 秒内跑完 3000 帧对局，适合批量评估脚本强度。
+- **独立三区脚本工作台**：
+  - **本地脚本库**：基于浏览器 `localStorage` 管理多份草稿，支持新建、重命名、复制、删除、官方示例一键克隆及 `.js` 导入导出。
+  - **CodeMirror 6 编辑器**：暖沙暗金 JS 语法高亮、行号、括号匹配、查找替换与沙箱错误行定位。
+  - **AI 提示词与速查 / 多帧沙箱体检 / 对战试炼**：一键复制自包含 AI 提示词与 API 规范；支持 1 / 100 / 300 帧压测（平均、峰值、P95 耗时、超时统计与脚本 `logs` 终端）；支持工作台内快速挑对手跑单局或红蓝双边无头测试，并一键跳转 3D 复盘。
+- **百强天梯榜与锦标赛体系**：
+  - 支持自由挑战天梯任意名次（对手源码隔离加载）、**选人对战**（任选天梯两位选手 3D/无头互打）、**前 20 名试炼**（本地红蓝双边车轮战）以及管理员专属的**一键双循环联赛**。
+- **中英双语界面**：顶栏一键切换中文 / English，偏好自动持久化。
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- **Node.js 20+**（推荐 `v20.19+`）
+- **npm 10+**
+
+### 安装与运行
+
+```bash
+# 1. 克隆仓库并安装依赖
+git clone https://github.com/chenlz22550/TANKScript-Arena.git
+cd TANKScript-Arena
+npm install
+
+# 2. 配置环境变量（可选：仅当需要管理员改榜/联赛功能时设置 ADMIN_TOKEN）
+cp .env.example .env
+
+# 3. 构建引擎与服务并运行测试
+npm run build
+npm test
+
+# 4. 同时启动前后端开发服务
+npm run dev
+```
+
+启动后访问：
+- 前端界面：`http://localhost:5173`
+- 后端 API：`http://localhost:8787`
+
+---
+
+## 环境变量与管理员模式
+
+服务端启动时会自动加载项目根目录或 `apps/server/` 下的 `.env` 文件（不会覆盖已设置的系统环境变量）：
+
+| 变量名 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `PORT` | `8787` | 后端 HTTP 监听端口 |
+| `DATABASE_FILE` | `./tankscript.sqlite` | SQLite 数据库文件路径（相对 `apps/server` 运行目录） |
+| `ADMIN_TOKEN` | *（空，默认关闭）* | 管理员口令。**必须通过环境变量或 `.env` 配置**，留空时管理员模式默认禁用 |
+
+> **如何进入管理员模式**：游客可自由测试脚本、挑战天梯与运行前 20 名试炼；管理员可通过在地址栏追加 `#admin` 或按快捷键 `Cmd/Ctrl + Shift + A` 唤出验证窗口，输入 `ADMIN_TOKEN` 后解锁留榜、调整排序、删除选手与一键联赛功能。
+
+---
+
+## 项目结构
+
+```text
+TANKScript-Arena/
+├── packages/engine/   # 无 DOM 依赖的确定性对战引擎（地图、地形、弹道、迷雾、兵种、联赛积分、内置脚本）
+├── apps/server/       # Express + better-sqlite3 天梯排行榜与挑战令牌服务
+├── apps/web/          # Vite + React + Three.js 3D 战场、独立三区脚本工作台与试炼/联赛 UI
+├── assets/            # 美术纹理、坦克序列帧与资源清单
+└── arena-lab/         # 示例大模型战术脚本参考
+```
+
+常用根命令：
+
+```bash
+npm run dev         # 并发启动前后端开发服务
+npm run build       # 构建 engine / server / web
+npm run typecheck   # 全仓 TypeScript 类型检查
+npm test            # 运行 engine 与 server 单元测试
+```
+
+---
+
+## AI 脚本入门
+
+每个脚本运行在常驻 Web Worker 沙箱中，顶层代码仅初始化一次，随后每帧（`10 tick/秒`，最长 `3000 tick` / 5 分钟）同步调用 `onTick(state)`。单帧耗时红线为 **25 ms**。
+
+建议在文件顶部添加 4 行元信息注释，工作台、HUD 与排行榜会自动解析展示：
+
+```js
+// @model Claude 3.7 Sonnet
+// @effort high
+// @date 2026-12-20
+// @script 沙漠闪电战
+
+const mem = {};
+
+function onTick(state) {
+  const actions = state.myUnits.map((unit) => ({
+    unitId: unit.id,
+    move: { dx: state.team === 'red' ? 1 : -1, dy: 0 },
+  }));
+
+  const spawns = state.tick % 12 === 0 && state.resources >= 60
+    ? [{ nodeId: state.myBase.id, unitType: 'light' }]
+    : [];
+
+  return { actions, spawns, logs: [`tick ${state.tick}`] };
+}
+```
+
+> 在前端「脚本工作台 → AI 提示词」中可一键复制完整自包含接口文档，直接发给 GPT / Claude / Gemini / DeepSeek / Grok 等任意大模型生成可运行脚本。
+
+---
+
+## 核心规则速查
+
+- **对局基础**：150×150 对称战区，初始资源 `250`，指挥要塞（HQ）生命 `3600`，单方单位上限 `120`，基地生产冷却 `8 tick`，前线己方资源点生产冷却 `20 tick`。
+- **兵种与克制**：
+
+| 兵种 | 造价 | 生命 | 移速 | 视野 | 射程 | 武器与弹道 | 对 HQ 倍率 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: |
+| 轻型 `light` | 60 | 75 | 1.38 | 22 | 0–8 | 瞬发激光（不可闪避） | 0.45× |
+| 中型 `medium` | 100 | 220 | 1.05 | 14 | 0–11 | 穿甲直瞄炮（支持高抛） | 1.00× |
+| 重炮 `heavy` | 160 | 230 | 0.75 | 10 | 4–20 | 高抛制导导弹（2.2 格溅射） | 1.20× |
+
+  克制关系：`light` 克 `heavy`（1.6×），`heavy` 克 `medium`（1.6×），`medium` 克 `light`（1.75×）；反向被克分别为 0.7× / 0.7× / 0.55×。
+
+- **六种地形**：
+  - `0 平地`：标准通行
+  - `1 山体`：不可通行，高 `2.4`，阻挡激光与平射炮弹
+  - `2 装甲公路`：移速 `×1.35`
+  - `3 林地掩体`：移速 `×0.8`，受击减伤 `30%`，隐蔽 `×0.7`
+  - `4 泥沼浅滩`：移速 `×0.5`，受击增伤 `+15%`
+  - `5 战术高地`：高 `0.9`，视野 `+4`，射程 `+2`，攻击 `×1.15`
+
+---
+
+## 后端 API 概览
+
+- `GET /api/health` — 健康检查
+- `GET /api/leaderboard` — 获取百强榜单（不含选手源码）
+- `GET /api/leaderboard/:rank/challenge-script` — 获取指定名次对手的隔离挑战源码与一次性挑战令牌
+- `GET /api/admin/status` / `POST /api/admin/verify` — 管理员会话验证
+- `POST /api/leaderboard/submit` — （管理员）提交获胜挑战并顺延榜单
+- `POST /api/leaderboard/reorder` / `DELETE /api/leaderboard/:rank` — （管理员）调整次序 / 删除选手
+- `GET /api/leaderboard/league-scripts` / `POST /api/leaderboard/league-apply` — （管理员）批量拉取联赛脚本与写回积分排名
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源。
