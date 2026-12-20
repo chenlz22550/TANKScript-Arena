@@ -1,4 +1,5 @@
-import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -12,10 +13,15 @@ function sqlQuote(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
+function sha256Trimmed(code) {
+  return createHash('sha256').update(String(code ?? '').trim(), 'utf8').digest('hex');
+}
+
 const lines = ['-- Auto-generated seed SQL for TANKScript Arena D1 leaderboard'];
 for (const row of officialSeedScripts) {
+  const codeHash = sha256Trimmed(row.scriptCode);
   lines.push(
-    `INSERT OR IGNORE INTO leaderboard (rank,id,player_name,script_name,model_name,thinking_effort,generated_date,note,script_code,wins,defenses,league_points,created_at) VALUES (${[
+    `INSERT OR IGNORE INTO leaderboard (rank,id,player_name,script_name,model_name,thinking_effort,generated_date,note,script_code,code_hash,wins,defenses,league_points,created_at) VALUES (${[
       row.rank,
       row.id,
       row.playerName,
@@ -25,6 +31,7 @@ for (const row of officialSeedScripts) {
       row.generatedDate ?? '',
       row.note ?? '',
       row.scriptCode,
+      codeHash,
       row.wins ?? 0,
       row.defenses ?? 0,
       row.leaguePoints ?? null,
@@ -34,5 +41,6 @@ for (const row of officialSeedScripts) {
 }
 
 const outPath = process.argv[2] ? resolve(process.cwd(), process.argv[2]) : resolve(root, 'apps/worker/dist/seed.sql');
+mkdirSync(dirname(outPath), { recursive: true });
 writeFileSync(outPath, `${lines.join('\n')}\n`, 'utf8');
 console.log(`Generated ${officialSeedScripts.length} seed rows -> ${outPath}`);

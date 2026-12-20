@@ -1,4 +1,5 @@
--- TANKScript Arena Cloudflare D1 Schema
+-- TANKScript Arena Cloudflare D1 Reference Schema
+-- Note: Production deployments run versioned incremental migrations in apps/worker/migrations/*.sql.
 CREATE TABLE IF NOT EXISTS leaderboard (
   rank INTEGER PRIMARY KEY CHECK (rank BETWEEN 1 AND 100),
   id TEXT NOT NULL UNIQUE,
@@ -9,6 +10,7 @@ CREATE TABLE IF NOT EXISTS leaderboard (
   generated_date TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
   script_code TEXT NOT NULL,
+  code_hash TEXT NOT NULL DEFAULT '',
   wins INTEGER NOT NULL DEFAULT 0,
   defenses INTEGER NOT NULL DEFAULT 0,
   league_points REAL DEFAULT NULL,
@@ -18,6 +20,7 @@ CREATE TABLE IF NOT EXISTS leaderboard (
 );
 
 CREATE INDEX IF NOT EXISTS idx_leaderboard_rank ON leaderboard(rank);
+CREATE INDEX IF NOT EXISTS idx_leaderboard_code_hash ON leaderboard(code_hash);
 
 -- Records consumed one-time HMAC challenge token IDs to prevent replay until expiration.
 CREATE TABLE IF NOT EXISTS challenge_tokens (

@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 const repoRoot = resolve(__dirname, '../../..');
 const workerDir = resolve(repoRoot, 'apps/worker');
 const distAssetsDir = resolve(repoRoot, 'apps/web/dist');
 const workerBundlePath = resolve(workerDir, 'dist/worker.js');
-const schemaPath = resolve(workerDir, 'schema.sql');
+const migrationsDir = resolve(workerDir, 'migrations');
 
 const WORKER_NAME = process.env.CLOUDFLARE_WORKER_NAME || 'tankscript-arena';
 const D1_DATABASE_ID = process.env.CLOUDFLARE_D1_DATABASE_ID || 'e815763f-32ec-4edd-866c-222688ba2126';
@@ -36,6 +37,87 @@ const MIME_MAP = {
   '.txt': 'text/plain; charset=utf-8',
   '.wasm': 'application/wasm',
 };
+
+export function collectMigrations(dir = migrationsDir) {
+  if (!existsSync(dir)) {
+    throw new Error(`D1 migrations directory not found: ${dir}`);
+  }
+  const files = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.sql'))
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+
+  return files.map((fileName) => {
+    const filePath = resolve(dir, fileName);
+    const sql = readFileSync(filePath, 'utf8');
+    return { version: fileName, filePath, sql };
+  });
+}
+
+/**
+ * Splits a SQL script into individual statements while respecting single-quoted
+ * string literals and stripping `--` line comments / `/* *\/` block comments.
+ */
+export function splitSqlStatements(sql) {
+  const statements = [];
+  let current = '';
+  let inSingleQuote = false;
+  let i = 0;
+
+  while (i < sql.length) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+
+    if (inSingleQuote) {
+      current += ch;
+      if (ch === "'") {
+        if (next === "'") {
+          current += next;
+          i += 2;
+          continue;
+        }
+        inSingleQuote = false;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === '-' && next === '-') {
+      i += 2;
+      while (i < sql.length && sql[i] !== '\n') i += 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i + 1 < sql.length && !(sql[i] === '*' && sql[i + 1] === '/')) i += 1;
+      i += 2;
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingleQuote = true;
+      current += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === ';') {
+      const trimmed = current.trim();
+      if (trimmed) statements.push(trimmed);
+      current = '';
+      i += 1;
+      continue;
+    }
+
+    current += ch;
+    i += 1;
+  }
+
+  const tail = current.trim();
+  if (tail) statements.push(tail);
+  return statements;
+}
 
 function collectAssets(rootDir) {
   if (!existsSync(rootDir)) {
@@ -102,20 +184,65 @@ async function cfApi(path, { method = 'GET', token, body, headers = {} }) {
   return json;
 }
 
-async function runD1Migration(accountId, token) {
-  if (!existsSync(schemaPath)) {
-    throw new Error(`D1 schema file not found: ${schemaPath}`);
-  }
-  const sql = readFileSync(schemaPath, 'utf8').trim();
-  if (!sql) return;
-  console.log(`[deploy] Applying idempotent D1 schema migration to ${D1_DATABASE_ID}...`);
-  const res = await cfApi(`/accounts/${accountId}/d1/database/${D1_DATABASE_ID}/query`, {
-    method: 'POST',
-    token,
-    body: { sql },
+export async function runD1Migration(accountId, token, migrations = collectMigrations(), queryFn = null) {
+  const executeQuery = queryFn ?? (async (sql, params) => {
+    const body = params && params.length > 0 ? { sql, params } : { sql };
+    return cfApi(`/accounts/${accountId}/d1/database/${D1_DATABASE_ID}/query`, {
+      method: 'POST',
+      token,
+      body,
+    });
   });
-  const count = Array.isArray(res.result) ? res.result.length : 0;
-  console.log(`[deploy] D1 schema migration succeeded (${count} statements executed).`);
+
+  console.log(`[deploy] Ensuring schema_migrations tracking table on D1 ${D1_DATABASE_ID}...`);
+  await executeQuery(
+    `CREATE TABLE IF NOT EXISTS schema_migrations (
+      version TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    )`,
+  );
+
+  const appliedRes = await executeQuery('SELECT version FROM schema_migrations ORDER BY version ASC');
+  const appliedRows = appliedRes?.result?.[0]?.results ?? [];
+  const appliedVersions = new Set(appliedRows.map((row) => String(row.version)));
+
+  let appliedCount = 0;
+  let skippedCount = 0;
+
+  for (const migration of migrations) {
+    if (appliedVersions.has(migration.version)) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const statements = splitSqlStatements(migration.sql);
+    console.log(`[deploy] Applying migration ${migration.version} (${statements.length} statement(s))...`);
+
+    for (const stmt of statements) {
+      try {
+        await executeQuery(stmt);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const isAddColumn = /^\s*ALTER\s+TABLE\s+[\s\S]*\bADD\s+COLUMN\b/i.test(stmt);
+        if (isAddColumn && /duplicate column name/i.test(message)) {
+          console.log(`[deploy] Migration ${migration.version}: column already exists, skipping idempotently.`);
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    await executeQuery(
+      'INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)',
+      [migration.version, new Date().toISOString()],
+    );
+    appliedCount += 1;
+  }
+
+  console.log(
+    `[deploy] D1 migrations complete: applied=${appliedCount}, skipped=${skippedCount}, total=${migrations.length}.`,
+  );
+  return { appliedCount, skippedCount, total: migrations.length };
 }
 
 async function uploadStaticAssets(accountId, token, manifest, byHash) {
@@ -246,10 +373,10 @@ async function main() {
   const workerCode = readFileSync(workerBundlePath, 'utf8');
   const { manifest, byHash, headersContent } = collectAssets(distAssetsDir);
   const assetCount = Object.keys(manifest).length;
-  const schemaSize = existsSync(schemaPath) ? statSync(schemaPath).size : 0;
+  const migrations = collectMigrations();
 
   console.log(
-    `[deploy] Prepared "${WORKER_NAME}": worker=${workerCode.length}B, assets=${assetCount} files, _headers=${headersContent.length}B, schema.sql=${schemaSize}B`,
+    `[deploy] Prepared "${WORKER_NAME}": worker=${workerCode.length}B, assets=${assetCount} files, _headers=${headersContent.length}B, migrations=${migrations.length} files (${migrations.map((m) => m.version).join(', ')})`,
   );
 
   if (dryRun) {
@@ -264,14 +391,16 @@ async function main() {
   }
 
   if (!skipMigrate) {
-    await runD1Migration(accountId, apiToken);
+    await runD1Migration(accountId, apiToken, migrations);
   }
   const completionJwt = await uploadStaticAssets(accountId, apiToken, manifest, byHash);
   await deployWorker(accountId, apiToken, workerCode, completionJwt, headersContent);
   await verifyHealth();
 }
 
-main().catch((err) => {
-  console.error(`[deploy] ERROR: ${err instanceof Error ? err.message : String(err)}`);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === __filename) {
+  main().catch((err) => {
+    console.error(`[deploy] ERROR: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
+}

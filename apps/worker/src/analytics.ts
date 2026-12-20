@@ -1,88 +1,35 @@
+import type {
+  AdminStatsResponse,
+  AnalyticsDeviceType,
+  AnalyticsEngageKind,
+  AnalyticsEventType,
+  AnalyticsFeature,
+  AnalyticsLanguage,
+  AnalyticsRange,
+  NormalizedAnalyticsEvent,
+  StatsBreakdownItem,
+  StatsFeatureItem,
+  StatsModelItem,
+  StatsTargetItem,
+  StatsTrendPoint,
+} from '@tankscript/shared';
 import type { D1Database, D1PreparedStatement, ExecutionContext, WorkerRequest } from './env.d.ts';
 
-export type AnalyticsEventType = 'page_view' | 'feature_use' | 'target_engage';
-export type AnalyticsFeature = 'battle_3d' | 'battle_headless' | 'duel' | 'challenge' | 'workbench' | 'gauntlet';
-export type AnalyticsEngageKind = 'challenge' | 'duel';
-export type AnalyticsDeviceType = 'desktop' | 'mobile' | 'tablet';
-export type AnalyticsLanguage = 'zh' | 'en' | 'other';
-export type AnalyticsRange = 'today' | '7d' | '30d' | 'all';
-
-export interface NormalizedAnalyticsEvent {
-  eventType: AnalyticsEventType;
-  visitorId: string;
-  feature: AnalyticsFeature | '';
-  targetId: string;
-  targetLabel: string;
-  modelName: string;
-  engageKind: AnalyticsEngageKind | '';
-  deviceType: AnalyticsDeviceType;
-  language: AnalyticsLanguage;
-  country: string;
-  referrerHost: string;
-}
-
-export interface StatsTrendPoint {
-  bucket: string;
-  pv: number;
-  uv: number;
-  newUv: number;
-}
-
-export interface StatsFeatureItem {
-  feature: AnalyticsFeature;
-  count: number;
-  share: number;
-}
-
-export interface StatsTargetItem {
-  id: string;
-  label: string;
-  modelName: string;
-  total: number;
-  challenges: number;
-  duels: number;
-}
-
-export interface StatsModelItem {
-  modelName: string;
-  total: number;
-  challenges: number;
-  duels: number;
-}
-
-export interface StatsBreakdownItem {
-  key: string;
-  count: number;
-  share: number;
-}
-
-export interface AdminStatsResponse {
-  range: AnalyticsRange;
-  granularity: 'hour' | 'day';
-  generatedAt: string;
-  retentionDays: number;
-  overview: {
-    totalPv: number;
-    totalUv: number;
-    newVisitors: number;
-    returningVisitors: number;
-    todayPv: number;
-    todayUv: number;
-    peakBucket: string | null;
-    peakPv: number;
-    totalFeatureEvents: number;
-  };
-  trend: StatsTrendPoint[];
-  features: StatsFeatureItem[];
-  topTargets: StatsTargetItem[];
-  topModels: StatsModelItem[];
-  environment: {
-    devices: StatsBreakdownItem[];
-    languages: StatsBreakdownItem[];
-    countries: StatsBreakdownItem[];
-    referrers: StatsBreakdownItem[];
-  };
-}
+export type {
+  AdminStatsResponse,
+  AnalyticsDeviceType,
+  AnalyticsEngageKind,
+  AnalyticsEventType,
+  AnalyticsFeature,
+  AnalyticsLanguage,
+  AnalyticsRange,
+  NormalizedAnalyticsEvent,
+  StatsBreakdownItem,
+  StatsFeatureItem,
+  StatsModelItem,
+  StatsTargetItem,
+  StatsTrendPoint,
+};
 
 export class AnalyticsValidationError extends Error {
   constructor(message: string) {
@@ -333,11 +280,22 @@ function buildInsertEventStatement(
     );
 }
 
+export async function pruneOldAnalyticsEvents(db: D1Database, nowMs = Date.now()): Promise<number> {
+  const cutoffMs = nowMs - ANALYTICS_RETENTION_DAYS * DAY_MS;
+  const res = await db
+    .prepare('DELETE FROM analytics_events WHERE created_at < ?')
+    .bind(cutoffMs)
+    .run();
+  const changes = (res.meta as { changes?: unknown } | undefined)?.changes;
+  return typeof changes === 'number' ? changes : 0;
+}
+
 export async function recordAnalyticsEvent(
   db: D1Database,
   ctx: ExecutionContext,
   event: NormalizedAnalyticsEvent,
   nowMs = Date.now(),
+  pruneSampleRate = PRUNE_SAMPLE_RATE,
 ): Promise<void> {
   const dayUtc = formatUtcDay(nowMs);
   const stmts: D1PreparedStatement[] = [];
@@ -455,22 +413,17 @@ export async function recordAnalyticsEvent(
 
   await db.batch(stmts);
 
-  if (Math.random() < PRUNE_SAMPLE_RATE) {
-    const cutoffMs = nowMs - ANALYTICS_RETENTION_DAYS * DAY_MS;
+  if (Math.random() < pruneSampleRate) {
     ctx.waitUntil(
-      db
-        .prepare('DELETE FROM analytics_events WHERE created_at < ?')
-        .bind(cutoffMs)
-        .run()
-        .catch((err) => {
-          console.error(
-            JSON.stringify({
-              level: 'error',
-              scope: 'analytics.prune',
-              error: err instanceof Error ? err.message : String(err),
-            }),
-          );
-        }),
+      pruneOldAnalyticsEvents(db, nowMs).catch((err) => {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            scope: 'analytics.prune',
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      }),
     );
   }
 }

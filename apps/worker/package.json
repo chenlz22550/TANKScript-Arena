@@ -5,10 +5,16 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@tankscript/shared": "*",
+    "hono": "^4.7.10"
+  },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "better-sqlite3": "^11.7.0",
     "typescript": "^5.7.2"
   }
 }

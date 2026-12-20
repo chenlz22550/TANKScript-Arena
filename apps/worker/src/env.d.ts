@@ -8,6 +8,7 @@ export interface D1PreparedStatement {
 export interface D1Database {
   prepare(query: string): D1PreparedStatement;
   batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<Array<{ success: boolean; results?: T[] }>>;
+  exec?(query: string): Promise<unknown>;
 }
 
 export interface AssetsFetcher {
@@ -17,6 +18,7 @@ export interface AssetsFetcher {
 export interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
   passThroughOnException(): void;
+  props?: unknown;
 }
 
 export interface CfRequestProperties {
@@ -43,6 +45,6 @@ export interface Env {
 
 declare global {
   interface SubtleCrypto {
-    timingSafeEqual(a: ArrayBuffer | ArrayBufferView, b: ArrayBuffer | ArrayBufferView): boolean;
+    timingSafeEqual?(a: ArrayBuffer | ArrayBufferView, b: ArrayBuffer | ArrayBufferView): boolean;
   }
 }
