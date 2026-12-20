@@ -1,0 +1,30 @@
+/* Warm modern military command post: dark charcoal-umber panels, sand-gold accents, olive radar green. */
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #f4ead8;
+  background: #120f0c;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --bg: #120f0c;
+  --panel: #1f1a15;
+  --panel-2: #2a231c;
+  --panel-grad: linear-gradient(155deg, rgba(31, 26, 21, .97), rgba(20, 17, 14, .98));
+  --line: rgba(218, 182, 128, .2);
+  --line-soft: rgba(218, 182, 128, .09);
+  --line-bright: rgba(229, 169, 60, .42);
+  --text: #f4ead8;
+  --text-2: #b8a892;
+  --muted: #8b7b68;
+  --accent: #e6a83a;
+  --accent-2: #f2c46d;
+  --green: #6abf59;
+  --red: #e05344;
+  --blue: #4e96c7;
+  --amber: #f0a435;
+  --field: #18130f;
+  --editor: #110e0b;
+  --code: #ebd9be;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+}

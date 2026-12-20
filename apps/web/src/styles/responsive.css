@@ -1,0 +1,51 @@
+/* ===== Responsive fallback (< 1100px: natural vertical stack & scroll) ===== */
+@media (max-width: 1280px) {
+  .main-layout {
+    grid-template-columns: minmax(560px, 1.35fr) minmax(350px, .8fr);
+    padding: 10px 14px 14px;
+  }
+  .topbar { padding: 0 14px; gap: 16px; }
+}
+
+@media (max-width: 1099px) {
+  .app-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  .main-layout {
+    flex: none;
+    grid-template-columns: 1fr;
+    padding: 10px 12px 20px;
+  }
+  .left-column,
+  .right-column {
+    height: auto;
+  }
+  .canvas-wrap {
+    height: 62vh;
+    min-height: 440px;
+  }
+  .leaderboard-panel {
+    max-height: 540px;
+  }
+  .debug-drawer {
+    right: 12px;
+  }
+  .debug-drawer-body {
+    grid-template-columns: 1fr 1fr;
+  }
+  .debug-drawer-body .log-lines {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 900px) {
+  .tug-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+  .hud-strike, .hud-side .model-pill { display: none; }
+}
+
+@media (max-width: 640px) {
+  .gauntlet-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .headless-teams-grid { grid-template-columns: 1fr; }
+}

@@ -1,0 +1,451 @@
+/* ===== Headless top compact HUD strip ===== */
+.hud-panel { flex-shrink: 0; }
+
+.match-hud.headless-compact {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  padding: 8px 14px;
+  align-items: center;
+}
+
+.compact-side { min-width: 0; }
+.blue-side { text-align: right; }
+
+.compact-center {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+}
+
+.compact-center strong {
+  margin: 0;
+  font: 700 17px var(--mono);
+  color: var(--accent-2);
+}
+
+.team-label {
+  display: block;
+  font: 700 12px var(--mono);
+  letter-spacing: .04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-label span { color: var(--text); font-weight: 600; }
+.team-label.red { color: var(--red); }
+.team-label.blue { color: var(--blue); }
+.red-text { color: var(--red); }
+.blue-text { color: var(--blue); text-align: right; }
+
+.healthbar {
+  height: 5px;
+  background: #2a221b;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.healthbar i { display: block; height: 100%; }
+.red-bar i { background: var(--red); }
+.blue-bar i { background: var(--blue); }
+
+.phase-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--line-bright);
+  border-radius: 3px;
+  color: var(--text-2);
+  font: 700 11px var(--mono);
+  letter-spacing: .06em;
+  font-style: normal;
+}
+
+.phase-badge.phase-opening { color: var(--accent-2); border-color: rgba(242, 196, 109, .45); }
+.phase-badge.phase-battle { color: var(--green); border-color: rgba(106, 191, 89, .45); }
+.phase-badge.phase-pressure { color: var(--amber); border-color: rgba(240, 164, 53, .5); }
+.phase-badge.phase-overtime { color: var(--red); border-color: rgba(224, 83, 68, .55); }
+
+/* ===== Left column: battle panel & simplified toolbar ===== */
+.battle-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+
+.battle-toolbar {
+  background: rgba(24, 20, 15, .72);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.toolbar-group.toolbar-left { flex-wrap: nowrap; }
+.toolbar-group.toolbar-right { margin-left: auto; }
+
+.mode-switch {
+  display: inline-flex;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  height: 30px;
+  overflow: hidden;
+}
+
+.mode-switch button {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  padding: 0 10px;
+  font: 700 11px var(--mono);
+  letter-spacing: .03em;
+  white-space: nowrap;
+}
+
+.mode-switch button + button { border-left: 1px solid var(--line); }
+.mode-switch button:hover { color: #fff7e8; background: rgba(230, 168, 58, .08); }
+.mode-switch button.active { background: var(--accent); color: #1a130b; }
+
+.battle-toolbar select {
+  background: var(--field);
+  color: var(--text-2);
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-sm);
+  height: 30px;
+  padding: 0 8px;
+  font-size: 11px;
+  outline: none;
+}
+
+.battle-toolbar select:focus { border-color: var(--accent); color: var(--text); }
+
+.icon-button,
+.refresh-button {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 9px;
+  white-space: nowrap;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: var(--text-2);
+  transition: border-color .14s, color .14s, background .14s;
+}
+
+.icon-button:hover,
+.refresh-button:hover {
+  color: #fff7e8;
+  border-color: var(--accent);
+  background: rgba(230, 168, 58, .1);
+}
+
+.icon-button.active-toggle {
+  border-color: var(--accent);
+  color: #1c140b;
+  background: var(--accent);
+  font-weight: 700;
+}
+
+/* Terrain & controls guide popover */
+.terrain-guide-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.terrain-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 340px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(155deg, rgba(34, 28, 21, .98), rgba(18, 15, 11, .98));
+  border: 1px solid var(--line-bright);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .55);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.terrain-popover-row {
+  display: grid;
+  grid-template-columns: 12px 64px 1fr;
+  align-items: center;
+  gap: 8px;
+  font: 11px var(--mono);
+}
+
+.terrain-popover-row i {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 240, 210, .25);
+  display: block;
+}
+
+.terrain-popover-row b { color: var(--text); font-weight: 700; }
+.terrain-popover-row span { color: var(--text-2); font-size: 11px; }
+
+.terrain-popover-foot {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted);
+  font: 11px/1.5 var(--mono);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ===== 3D Canvas wrap (flex: 1 fills column height) ===== */
+.canvas-wrap {
+  flex: 1;
+  min-height: 0;
+  background: #1a1612;
+  position: relative;
+  overflow: hidden;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
+.battle-canvas-3d-host {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  color: var(--text-2);
+  font: 12px var(--mono);
+}
+
+.battle-canvas-3d-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+.battle-canvas-3d-host canvas:active { cursor: grabbing; }
+
+/* Compact 128px Minimap (no footer label) */
+.minimap-wrap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: rgba(20, 16, 12, .84);
+  border: 1px solid var(--line-bright);
+  z-index: 4;
+}
+
+.minimap-button {
+  display: block;
+  width: 128px;
+  height: 128px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #120f0c;
+}
+
+.minimap-button canvas {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+/* Floating on-demand Debug Drawer inside battlefield */
+.debug-drawer {
+  position: absolute;
+  left: 12px;
+  right: 160px;
+  bottom: 12px;
+  z-index: 6;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-bright);
+  background: rgba(18, 15, 11, .92);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .5);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.debug-drawer.full-width { right: 12px; }
+
+.debug-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  font: 600 11px var(--mono);
+  color: var(--text-2);
+  letter-spacing: .06em;
+}
+
+.debug-drawer-close {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.debug-drawer-close:hover { color: var(--accent-2); }
+
+.debug-drawer-body {
+  display: grid;
+  grid-template-columns: 140px 140px 1fr;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.metric-card {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(224, 83, 68, .28);
+  background: rgba(224, 83, 68, .06);
+}
+
+.metric-card.blue-card {
+  border-color: rgba(78, 150, 199, .28);
+  background: rgba(78, 150, 199, .06);
+}
+
+.metric-card small {
+  color: var(--text-2);
+  font: 600 11px var(--mono);
+  letter-spacing: .04em;
+}
+
+.metric-card strong {
+  display: block;
+  font: 700 18px var(--mono);
+  color: var(--text);
+  margin: 4px 0 2px;
+}
+
+.metric-card strong em {
+  font-size: 11px;
+  color: var(--muted);
+  font-style: normal;
+}
+
+.metric-card span {
+  display: block;
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+
+.log-lines {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: rgba(10, 8, 6, .6);
+  padding: 7px 10px;
+  max-height: 92px;
+  overflow-y: auto;
+  color: #c9b796;
+  font: 11px/1.5 var(--mono);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(218, 182, 128, .28) transparent;
+}
+
+.log-lines i {
+  color: var(--green);
+  margin-right: 6px;
+  font-style: normal;
+}
+
+/* Standby banner & review badge */
+.standby-banner {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  max-width: calc(100% - 172px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(20, 16, 12, .9);
+  border: 1px solid var(--line-bright);
+  border-left: 3px solid var(--accent);
+  color: var(--text);
+  font: 12px var(--mono);
+  z-index: 4;
+}
+
+.standby-banner.shifted { bottom: 158px; }
+
+.standby-actions { display: flex; gap: 6px; }
+.standby-actions button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: var(--text-2);
+  font: 700 11px var(--mono);
+}
+
+.standby-actions button:hover { border-color: var(--accent); color: #fff7e8; }
+.standby-actions button.accent { border-color: var(--red); background: var(--red); color: #fff8f2; }
+.standby-actions button.accent:hover { background: #ec6556; }
+
+.report-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(20, 16, 12, .9);
+  border: 1px solid var(--line-bright);
+  color: var(--text-2);
+  font: 11px var(--mono);
+  z-index: 4;
+}
+
+.report-badge.shifted { bottom: 158px; }
+
+.report-badge button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid rgba(218, 182, 128, .32);
+  border-radius: var(--radius-sm);
+  background: rgba(218, 182, 128, .07);
+  color: var(--text-2);
+  font: 600 11px var(--mono);
+}
+
+.report-badge button:hover { border-color: var(--accent); color: #fff7e8; }
+.report-badge button.accent {
+  border-color: var(--accent);
+  color: #1c140b;
+  background: var(--accent);
+  font-weight: 700;
+}

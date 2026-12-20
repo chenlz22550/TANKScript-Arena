@@ -1,0 +1,213 @@
+/* ===== Right column: ArenaStatusCard ===== */
+.side-panel { overflow: hidden; }
+
+.arena-status-card {
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+}
+
+.arena-status-card.has-challenge {
+  border-color: rgba(224, 83, 68, .42);
+}
+
+.arena-status-main {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arena-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.arena-empty-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.arena-status-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.status-team-badge {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(224, 83, 68, .2);
+  border: 1px solid rgba(224, 83, 68, .48);
+  color: #ff9c90;
+  font: 700 11px var(--mono);
+}
+
+.status-script-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.status-state-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font: 600 11px var(--mono);
+  white-space: nowrap;
+}
+
+.status-state-pill.ready {
+  color: #9de28e;
+  background: rgba(106, 191, 89, .12);
+}
+
+.status-state-pill.pending {
+  color: var(--accent-2);
+  background: rgba(240, 164, 53, .15);
+}
+
+.status-indicator {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.status-indicator.idle { background: var(--muted); }
+.status-indicator.ready { background: var(--green); }
+.status-indicator.pending { background: var(--amber); }
+
+.status-edit-link {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status-edit-link:hover {
+  border-color: var(--line-bright);
+  background: rgba(230, 168, 58, .1);
+  color: #fff7e8;
+}
+
+.arena-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-cta-btn { flex: 1; }
+.status-action-btn:first-child { flex: 1; }
+
+.status-sample-select {
+  height: 30px;
+  max-width: 165px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-bright);
+  background: var(--field);
+  color: var(--text-2);
+  font-size: 12px;
+  outline: none;
+}
+
+.status-sample-select:focus { border-color: var(--accent); color: var(--text); }
+
+/* In-place challenge strip inside ArenaStatusCard */
+.arena-challenge-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border-top: 1px solid rgba(224, 83, 68, .35);
+  background: rgba(224, 83, 68, .1);
+}
+
+.challenge-strip-info {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.challenge-strip-info strong {
+  font-size: 12px;
+  color: #ffd5cf;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.challenge-strip-info small {
+  color: var(--text-2);
+  font: 11px var(--mono);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.challenge-strip-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.challenge-strip-btn {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+.challenge-guest-tag {
+  font: 11px var(--mono);
+  color: var(--text-2);
+  padding: 2px 6px;
+  border: 1px dashed var(--line-bright);
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.challenge-strip-close {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.challenge-strip-close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, .08);
+}
