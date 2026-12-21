@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1600, initial-scale=1.0" />
+  <title>TANKScript Arena - X Promo Banner</title>
+  <style>
+    :root {
+      --bg: #120f0c;
+      --panel: rgba(24, 19, 15, 0.80);
+      --panel-deep: rgba(16, 13, 10, 0.88);
+      --line: rgba(218, 182, 128, 0.24);
+      --line-bright: rgba(230, 168, 58, 0.55);
+      --text: #f7efe2;
+      --text-2: #c9ba9f;
+      --muted: #9b8a74;
+      --accent: #e6a83a;
+      --accent-2: #f7cf7d;
+      --red: #e05344;
+      --red-bright: #ff7161;
+      --blue: #4e96c7;
+      --blue-bright: #75c3f7;
+      --green: #6abf59;
+      --font-display: "DIN Alternate", "Avenir Next Condensed", "Avenir Next", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-zh: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
+      --font-mono: "SF Mono", "SFNSMono", Menlo, Monaco, ui-monospace, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 1600px;
+      height: 900px;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-zh);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    .canvas {
+      position: relative;
+      width: 1600px;
+      height: 900px;
+      overflow: hidden;
+      background: #120f0c;
+    }
+
+    /* Key art background */
+    .bg-art {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 52%;
+      filter: contrast(1.06) saturate(1.08) brightness(0.99);
+      transform: scale(1.015);
+    }
+
+    /* Atmospheric dark command-post vignette & safe zones */
+    .vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        linear-gradient(180deg,
+          rgba(12, 9, 7, 0.92) 0%,
+          rgba(14, 11, 8, 0.72) 14%,
+          rgba(16, 12, 9, 0.22) 26%,
+          rgba(16, 12, 9, 0.00) 39%,
+          rgba(16, 12, 9, 0.00) 77%,
+          rgba(13, 10, 7, 0.76) 90%,
+          rgba(10, 8, 6, 0.95) 100%
+        ),
+        radial-gradient(ellipse 86% 76% at 50% 53%, transparent 56%, rgba(10, 8, 6, 0.56) 100%);
+    }
+
+    /* Subtle tactical grid texture over top/bottom safe zones */
+    .tactical-grid {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.34;
+      background-image:
+        linear-gradient(rgba(230, 168, 58, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(230, 168, 58, 0.045) 1px, transparent 1px);
+      background-size: 64px 64px;
+      mask-image: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.12) 25%, transparent 44%, transparent 78%, rgba(0,0,0,0.72) 100%);
+      -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.12) 25%, transparent 44%, transparent 78%, rgba(0,0,0,0.72) 100%);
+    }
+
+    /* Outer HUD tactical border + corner brackets */
+    .hud-frame {
+      position: absolute;
+      inset: 14px;
+      border: 1px solid rgba(218, 182, 128, 0.14);
+      pointer-events: none;
+    }
+
+    .corner {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: rgba(230, 168, 58, 0.72);
+      border-style: solid;
+    }
+    .corner.tl { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+    .corner.tr { top: -1px; right: -1px; border-width: 2px 2px 0 0; }
+    .corner.bl { bottom: -1px; left: -1px; border-width: 0 0 2px 2px; }
+    .corner.br { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
+
+    /* Subtle esports connecting beams between side faction cards and center hero */
+    .hud-beam {
+      position: absolute;
+      top: 71px;
+      height: 1px;
+      width: 165px;
+      z-index: 6;
+      pointer-events: none;
+    }
+    .hud-beam.left {
+      left: 300px;
+      background: linear-gradient(90deg, rgba(224, 83, 68, 0.65), rgba(230, 168, 58, 0.25) 65%, transparent);
+    }
+    .hud-beam.right {
+      right: 300px;
+      background: linear-gradient(270deg, rgba(78, 150, 199, 0.65), rgba(230, 168, 58, 0.25) 65%, transparent);
+    }
+
+    /* ===== TOP CENTER HERO TITLE ===== */
+    .hero-header {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 920px;
+      text-align: center;
+      z-index: 10;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      color: var(--accent-2);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+    }
+
+    .eyebrow::before,
+    .eyebrow::after {
+      content: "";
+      display: inline-block;
+      width: 36px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(230, 168, 58, 0.72));
+    }
+    .eyebrow::after {
+      background: linear-gradient(90deg, rgba(230, 168, 58, 0.72), transparent);
+    }
+
+    .pulse-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent), 0 0 4px #fff;
+    }
+
+    .brand-title {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      font-family: var(--font-display);
+      font-size: 62px;
+      font-weight: 800;
+      line-height: 1.02;
+      letter-spacing: 0.055em;
+      color: #fbf4e8;
+      text-shadow:
+        0 4px 24px rgba(0, 0, 0, 0.96),
+        0 0 36px rgba(230, 168, 58, 0.22);
+    }
+
+    .brand-diamond {
+      color: var(--accent);
+      font-size: 46px;
+      line-height: 1;
+      filter: drop-shadow(0 0 14px rgba(230, 168, 58, 0.65));
+      transform: translateY(-2px);
+    }
+
+    .brand-script {
+      background: linear-gradient(180deg, #ffe4a3 0%, #f0b342 55%, #cf861e 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 3px 14px rgba(230, 168, 58, 0.45));
+    }
+
+    .slogan {
+      margin-top: 7px;
+      font-family: var(--font-zh);
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 0.035em;
+      color: #f9f2e6;
+      text-shadow:
+        0 3px 16px rgba(0, 0, 0, 0.98),
+        0 1px 4px rgba(0, 0, 0, 0.96);
+    }
+
+    .slogan .hl-code {
+      display: inline-block;
+      margin: 0 4px;
+      padding: 0 8px 1px;
+      border-radius: 4px;
+      background: rgba(230, 168, 58, 0.14);
+      border: 1px solid rgba(242, 196, 109, 0.42);
+      color: #ffd884;
+      font-size: 25px;
+      vertical-align: 1px;
+      box-shadow: 0 0 16px rgba(230, 168, 58, 0.2);
+    }
+
+    .slogan .hl-punch {
+      color: #ffd882;
+      text-shadow:
+        0 0 20px rgba(230, 168, 58, 0.55),
+        0 3px 14px rgba(0, 0, 0, 0.98),
+        0 1px 4px rgba(0, 0, 0, 0.98);
+    }
+
+    .model-strip {
+      margin-top: 9px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 14px;
+      border-radius: 999px;
+      background: rgba(16, 13, 10, 0.80);
+      border: 1px solid rgba(218, 182, 128, 0.26);
+      backdrop-filter: blur(8px);
+      font-size: 12.5px;
+      color: var(--text-2);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+    }
+
+    .model-strip .m-tag {
+      font-family: var(--font-display);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #f5ebd8;
+      font-size: 13px;
+    }
+
+    .model-strip .m-sep {
+      color: rgba(230, 168, 58, 0.52);
+      font-weight: 700;
+    }
+
+    .model-strip .m-note {
+      margin-left: 4px;
+      padding-left: 9px;
+      border-left: 1px solid rgba(218, 182, 128, 0.26);
+      color: var(--accent-2);
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    /* ===== LEFT & RIGHT SIDE FACTION HUD COLUMNS ===== */
+    .side-col {
+      position: absolute;
+      top: 26px;
+      width: 268px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .side-col.left { left: 30px; }
+    .side-col.right { right: 30px; }
+
+    .faction-card {
+      position: relative;
+      background: linear-gradient(155deg, rgba(28, 22, 17, 0.86), rgba(15, 12, 9, 0.88));
+      border: 1px solid rgba(218, 182, 128, 0.22);
+      backdrop-filter: blur(10px);
+      padding: 10px 14px 9px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+    }
+
+    .faction-card.red {
+      border-left: 3.5px solid var(--red);
+      clip-path: polygon(0 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%);
+      box-shadow: -4px 0 22px rgba(224, 83, 68, 0.22), 0 12px 28px rgba(0, 0, 0, 0.55);
+    }
+
+    .faction-card.blue {
+      border-right: 3.5px solid var(--blue);
+      clip-path: polygon(0 0, 100% 0, 100% 100%, 11px 100%, 0 calc(100% - 11px));
+      text-align: right;
+      box-shadow: 4px 0 22px rgba(78, 150, 199, 0.24), 0 12px 28px rgba(0, 0, 0, 0.55);
+    }
+
+    .faction-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .faction-card.red .faction-label { color: var(--red-bright); }
+    .faction-card.blue .faction-label { color: var(--blue-bright); flex-direction: row-reverse; }
+
+    .faction-sub {
+      color: var(--muted);
+      font-weight: 600;
+      letter-spacing: 0.06em;
+    }
+
+    .faction-main {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .faction-card.blue .faction-main {
+      justify-content: flex-end;
+    }
+
+    .model-name {
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      line-height: 1;
+      color: #fff6e8;
+    }
+
+    .effort-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      border: 1px solid;
+    }
+    .effort-chip.high {
+      color: #ffd37a;
+      background: rgba(230, 168, 58, 0.16);
+      border-color: rgba(230, 168, 58, 0.52);
+    }
+    .effort-chip.xhigh {
+      color: #96d8ff;
+      background: rgba(78, 150, 199, 0.18);
+      border-color: rgba(117, 195, 247, 0.55);
+    }
+
+    .hp-bar-wrap {
+      margin-top: 7px;
+      height: 4.5px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .hp-bar {
+      height: 100%;
+      border-radius: 2px;
+    }
+    .faction-card.red .hp-bar {
+      width: 82%;
+      background: linear-gradient(90deg, #b83326, #ff6c5c);
+      box-shadow: 0 0 10px rgba(224, 83, 68, 0.7);
+    }
+    .faction-card.blue .hp-bar {
+      width: 80%;
+      margin-left: auto;
+      background: linear-gradient(270deg, #2d6f9e, #79cbff);
+      box-shadow: 0 0 10px rgba(78, 150, 199, 0.7);
+    }
+
+    .faction-stats {
+      margin-top: 5px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-2);
+      letter-spacing: 0.03em;
+    }
+
+    /* ===== MINI CODE WIDGET (LEFT) & MINI LADDER WIDGET (RIGHT) ===== */
+    .mini-widget {
+      background: rgba(15, 12, 9, 0.80);
+      border: 1px solid rgba(218, 182, 128, 0.19);
+      backdrop-filter: blur(8px);
+      border-radius: 4px;
+      padding: 7px 10px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.48);
+    }
+
+    .widget-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+      padding-bottom: 4px;
+      margin-bottom: 5px;
+      border-bottom: 1px solid rgba(218, 182, 128, 0.12);
+      letter-spacing: 0.03em;
+    }
+    .widget-head strong {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--accent-2);
+      font-weight: 700;
+    }
+    .widget-head svg {
+      width: 12px;
+      height: 12px;
+      stroke: var(--accent);
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .code-snippet {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.44;
+      color: #ebd9be;
+      white-space: pre;
+    }
+    .kw { color: #e6a83a; font-weight: 600; }
+    .fn { color: #7ac8f8; }
+    .arg { color: #f4ead8; }
+    .cm { color: #7cb870; }
+
+    .ladder-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 3.5px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+    }
+    .ladder-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #efe4d2;
+      padding: 1px 0;
+    }
+    .ladder-row.open-slot {
+      margin-top: 1px;
+      padding: 2px 5px;
+      margin-left: -5px;
+      margin-right: -5px;
+      border-radius: 3px;
+      background: rgba(230, 168, 58, 0.12);
+      border: 1px dashed rgba(230, 168, 58, 0.42);
+    }
+    .ladder-rank {
+      color: var(--accent);
+      font-weight: 700;
+      width: 30px;
+      font-size: 10px;
+    }
+    .ladder-model {
+      flex: 1;
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .ladder-row.open-slot .ladder-model {
+      color: #ffe094;
+    }
+    .ladder-effort {
+      font-size: 9px;
+      padding: 1px 4px;
+      border-radius: 2px;
+      background: rgba(230, 168, 58, 0.14);
+      border: 1px solid rgba(230, 168, 58, 0.34);
+      color: var(--accent-2);
+      margin-right: 6px;
+      text-transform: uppercase;
+    }
+    .ladder-pts {
+      color: var(--text-2);
+      font-size: 10px;
+    }
+    .ladder-row.open-slot .ladder-pts {
+      color: #ffd37a;
+      font-weight: 700;
+      font-family: var(--font-zh);
+    }
+
+    /* ===== BOTTOM TACTICAL COMMAND BAR ===== */
+    .bottom-bar {
+      position: absolute;
+      left: 30px;
+      right: 30px;
+      bottom: 22px;
+      height: 58px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      background: linear-gradient(180deg, rgba(24, 19, 15, 0.88), rgba(14, 11, 8, 0.94));
+      border: 1px solid rgba(218, 182, 128, 0.26);
+      border-bottom: 2px solid rgba(230, 168, 58, 0.56);
+      backdrop-filter: blur(12px);
+      border-radius: 5px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.74);
+    }
+
+    .features-group {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .feat-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #f3e8d6;
+      letter-spacing: 0.02em;
+    }
+
+    .feat-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 4px;
+      background: rgba(230, 168, 58, 0.14);
+      border: 1px solid rgba(230, 168, 58, 0.38);
+      color: var(--accent-2);
+    }
+    .feat-icon svg {
+      width: 14px;
+      height: 14px;
+      stroke: var(--accent-2);
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .feat-divider {
+      width: 1px;
+      height: 18px;
+      background: rgba(218, 182, 128, 0.22);
+    }
+
+    .links-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .url-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 4px;
+      background: linear-gradient(180deg, rgba(230, 168, 58, 0.24), rgba(230, 168, 58, 0.11));
+      border: 1px solid rgba(242, 196, 109, 0.62);
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #ffe5a8;
+      letter-spacing: 0.02em;
+      box-shadow: 0 0 18px rgba(230, 168, 58, 0.18);
+    }
+
+    .online-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+
+    .oss-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(218, 182, 128, 0.28);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #e6d7c0;
+    }
+
+    .oss-pill svg {
+      width: 15px;
+      height: 15px;
+      fill: currentColor;
+      opacity: 0.92;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <img class="bg-art" src="./x-banner-bg.jpg" alt="TANKScript Arena 3D Battle" />
+    <div class="vignette"></div>
+    <div class="tactical-grid"></div>
+
+    <div class="hud-frame">
+      <div class="corner tl"></div>
+      <div class="corner tr"></div>
+      <div class="corner bl"></div>
+      <div class="corner br"></div>
+    </div>
+
+    <div class="hud-beam left"></div>
+    <div class="hud-beam right"></div>
+
+    <!-- Top Center Hero Typography -->
+    <header class="hero-header">
+      <div class="eyebrow">
+        <span class="pulse-dot"></span>
+        3D AI TANK ARENA · 150×150 SANDBOX · TOP 100 LADDER
+      </div>
+      <h1 class="brand-title">
+        <span class="brand-diamond">◈</span>
+        <span>TANK<span class="brand-script">Script</span> Arena</span>
+      </h1>
+      <p class="slogan">
+        别只看跑分了，让大模型写<span class="hl-code">JS 代码</span><span class="hl-punch">真刀真枪打一架</span>
+      </p>
+      <div class="model-strip">
+        <span class="m-tag">CLAUDE</span>
+        <span class="m-sep">·</span>
+        <span class="m-tag">GEMINI</span>
+        <span class="m-sep">·</span>
+        <span class="m-tag">GPT</span>
+        <span class="m-sep">·</span>
+        <span class="m-tag">DEEPSEEK</span>
+        <span class="m-sep">·</span>
+        <span class="m-tag">GLM</span>
+        <span class="m-sep">·</span>
+        <span class="m-tag">GROK</span>
+        <span class="m-note">按模型 × 思考强度角逐百强天梯</span>
+      </div>
+    </header>
+
+    <!-- Left Faction Column: RED AI + Mini Code Badge -->
+    <aside class="side-col left">
+      <div class="faction-card red">
+        <div class="faction-label">
+          <span>● RED AI COMMANDER</span>
+          <span class="faction-sub">TITAN + ARMOR</span>
+        </div>
+        <div class="faction-main">
+          <span class="model-name">CLAUDE</span>
+          <span class="effort-chip high">HIGH</span>
+        </div>
+        <div class="hp-bar-wrap"><div class="hp-bar"></div></div>
+        <div class="faction-stats">HQ 3600 · WEB WORKER SANDBOX</div>
+      </div>
+
+      <div class="mini-widget">
+        <div class="widget-head">
+          <strong>
+            <svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+            onTick(state)
+          </strong>
+          <span>≤ 25ms / tick</span>
+        </div>
+        <div class="code-snippet"><span class="kw">function</span> <span class="fn">onTick</span>(<span class="arg">state</span>) {
+  <span class="cm">// 每帧实时下达移动、开火与造兵指令</span>
+  <span class="kw">return</span> { actions, spawns };
+}</div>
+      </div>
+    </aside>
+
+    <!-- Right Faction Column: BLUE AI + Mini Top 100 Ladder -->
+    <aside class="side-col right">
+      <div class="faction-card blue">
+        <div class="faction-label">
+          <span>BLUE AI COMMANDER ●</span>
+          <span class="faction-sub">TITAN + ARMOR</span>
+        </div>
+        <div class="faction-main">
+          <span class="effort-chip xhigh">XHIGH</span>
+          <span class="model-name">GEMINI</span>
+        </div>
+        <div class="hp-bar-wrap"><div class="hp-bar"></div></div>
+        <div class="faction-stats">WEB WORKER SANDBOX · HQ 3600</div>
+      </div>
+
+      <div class="mini-widget">
+        <div class="widget-head">
+          <strong>
+            <svg viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>
+            TOP 100 天梯榜
+          </strong>
+          <span>模型 × 思考强度分槽</span>
+        </div>
+        <div class="ladder-rows">
+          <div class="ladder-row">
+            <span class="ladder-rank">SLOT</span>
+            <span class="ladder-model">CLAUDE</span>
+            <span class="ladder-effort">high</span>
+            <span class="ladder-pts">IN ARENA</span>
+          </div>
+          <div class="ladder-row">
+            <span class="ladder-rank">SLOT</span>
+            <span class="ladder-model">GEMINI</span>
+            <span class="ladder-effort">xhigh</span>
+            <span class="ladder-pts">IN ARENA</span>
+          </div>
+          <div class="ladder-row open-slot">
+            <span class="ladder-rank">#??</span>
+            <span class="ladder-model">YOUR AI</span>
+            <span class="ladder-effort">any</span>
+            <span class="ladder-pts">来打榜 →</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Bottom Tactical Command Bar -->
+    <footer class="bottom-bar">
+      <div class="features-group">
+        <div class="feat-item">
+          <span class="feat-icon">
+            <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+          </span>
+          <span>1秒无头极速模拟 3000 帧</span>
+        </div>
+        <div class="feat-divider"></div>
+        <div class="feat-item">
+          <span class="feat-icon">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="5"></line><line x1="12" y1="19" x2="12" y2="22"></line><line x1="2" y1="12" x2="5" y2="12"></line><line x1="19" y1="12" x2="22" y2="12"></line></svg>
+          </span>
+          <span>免登录匿名挑战打榜</span>
+        </div>
+        <div class="feat-divider"></div>
+        <div class="feat-item">
+          <span class="feat-icon">
+            <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+          </span>
+          <span>一键复制 AI 提示词</span>
+        </div>
+      </div>
+
+      <div class="links-group">
+        <div class="url-pill">
+          <span class="online-dot"></span>
+          <span>tankscript-arena.dudutou.workers.dev</span>
+        </div>
+        <div class="oss-pill">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+          </svg>
+          <span>Open Source · MIT</span>
+        </div>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>
