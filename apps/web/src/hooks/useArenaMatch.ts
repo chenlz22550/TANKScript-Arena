@@ -140,7 +140,8 @@ export function useArenaMatch({
     )
     setTerrain(snapshot.terrain)
     setRecentAttacks(snapshot.recentAttacks)
-    setProjectiles(snapshot.projectiles)
+    // No more ticks will advance these rounds. Leave the impact and HQ collapse visible.
+    setProjectiles(snapshot.result.finished ? [] : snapshot.projectiles)
     setBases([
       { team: 'red', x: snapshot.bases.red.x, y: snapshot.bases.red.y, hp: snapshot.bases.red.hp, maxHp: snapshot.bases.red.maxHp },
       { team: 'blue', x: snapshot.bases.blue.x, y: snapshot.bases.blue.y, hp: snapshot.bases.blue.hp, maxHp: snapshot.bases.blue.maxHp },

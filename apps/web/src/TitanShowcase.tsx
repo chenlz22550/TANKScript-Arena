@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { animateTitanModel, createTankModel, createTitanModel, disposeModelTextures } from './tankModels3D'
+import { animateTitanModel, createTankModel, createTitanModel, disposeModelTextures, disposeObject } from './tankModels3D'
 import type { TankTeam } from './tankModels3D'
 
 type ShowcaseMode = 'red' | 'blue' | 'lineup' | 'duel'
@@ -38,13 +38,14 @@ function createPadFloor() {
   )
   disc.position.y = -.09; disc.receiveShadow = true
   group.add(disc)
+
   const rim = new THREE.Mesh(
     new THREE.TorusGeometry(8.55, .06, 10, 64),
     new THREE.MeshStandardMaterial({ color: 0x6a5c4a, metalness: .65, roughness: .42 }),
   )
   rim.rotation.x = Math.PI / 2; rim.position.y = 0
   group.add(rim)
-  return group
+  return { group, tex }
 }
 
 function setupLights(scene: THREE.Scene, frontKey = true) {
@@ -67,7 +68,9 @@ function makeScene(bg = 0x161310, frontKey = true) {
   scene.background = new THREE.Color(bg)
   scene.fog = new THREE.Fog(bg, 16, 36)
   setupLights(scene, frontKey)
-  scene.add(createPadFloor())
+  const floor = createPadFloor()
+  scene.add(floor.group)
+  scene.userData.floorMap = floor.tex
   return scene
 }
 
@@ -155,8 +158,12 @@ function TitanSheetView() {
     window.addEventListener('resize', onResize)
     return () => {
       window.removeEventListener('resize', onResize)
-      renderer.dispose()
+      for (const { scene } of panels) {
+        scene.userData.floorMap.dispose()
+        disposeObject(scene)
+      }
       disposeModelTextures()
+      renderer.dispose()
       if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement)
     }
   }, [])
@@ -296,7 +303,10 @@ export function TitanShowcase() {
       el.removeEventListener('pointermove', onMove)
       el.removeEventListener('pointerup', onUp)
       el.removeEventListener('wheel', onWheel)
-      renderer.dispose(); disposeModelTextures()
+      scene.userData.floorMap.dispose()
+      disposeObject(scene)
+      disposeModelTextures()
+      renderer.dispose()
       if (el.parentNode === host) host.removeChild(el)
     }
   }, [mode])

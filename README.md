@@ -50,6 +50,18 @@ npm run dev
 - 前端界面：`http://localhost:5173`（`/api/*` 自动代理至本地 Worker）
 - 后端 Worker API：`http://localhost:8787`
 
+### 3D 模型检视
+
+运行 `npm run dev:web` 即可在本机预览模型。检视台与战场共用模型、环境光照和机械动画。
+
+- [150×150 战场全景](http://localhost:5173/?preview=map) 使用引擎开局数据和实战渲染器。拖动平移，滚轮缩放，双击或按 H 收起或显示工具栏。可直接打开[无界面正顶视](http://localhost:5173/?preview=map&view=top&clean=1)。
+- [武器特写](http://localhost:5173/?preview=models&panel=weapons) 分别放大双束激光、炮弹和导弹，可切换红蓝阵营。选中轻坦、中坦或重坦，点击「测试开火」查看放慢的出膛效果。
+- [交互检视台](http://localhost:5173/?preview=models) 支持拖拽旋转、滚轮缩放、实战斜俯视和正顶视。切换模型可测试开火、冒烟、基地毁伤和资源占领。
+- [六宫格总览](http://localhost:5173/?preview=models&shot=sheet) 固定展示三种坦克、基地、资源点和地形，方便截图对比。
+- [泰坦预览](http://localhost:5173/?preview=titan) 保留步态、后坐和全兵种比例对照。
+
+检视台统计当前可见模型的主渲染通道，包含接触阴影，排除展台、辅助圈、瞬时特效和阴影贴图通道。运行 `npm --workspace apps/web run test -- models.test.ts terrainArt3D.test.ts` 可检查模型预算、炮口位置、地表高度、碰撞半径和共享资源释放。
+
 ---
 
 ## 环境变量与管理员模式

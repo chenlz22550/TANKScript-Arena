@@ -73,6 +73,9 @@ export interface AttackEventView {
 }
 
 export interface ProjectileView {
+  attackerId?: string
+  launchTick?: number
+  arcHeight?: number
   id: string
   team: Team
   weapon: 'shell' | 'missile'
@@ -221,7 +224,7 @@ function snapshot(engine: ArenaEngine, result: MatchResult, timing: Record<Team,
     units: engine.state.units.map((unit) => ({ ...unit })),
     terrain: state.terrain,
     recentAttacks: (state.recentAttacks ?? []).map((attack) => ({ ...attack })),
-    projectiles: (state.projectiles ?? []).map((p) => ({ id: p.id, team: p.team, weapon: p.weapon, x: p.x, y: p.y, z: p.z, toX: p.toX, toY: p.toY, toZ: p.toZ, locked: p.locked, highArc: p.highArc, splashRadius: p.splashRadius })),
+    projectiles: (state.projectiles ?? []).map((p) => ({ id: p.id, attackerId: p.attackerId, launchTick: p.launchTick, arcHeight: p.arcHeight, team: p.team, weapon: p.weapon, x: p.x, y: p.y, z: p.z, toX: p.toX, toY: p.toY, toZ: p.toZ, locked: p.locked, highArc: p.highArc, splashRadius: p.splashRadius })),
     bases: { red: { ...engine.state.bases.red }, blue: { ...engine.state.bases.blue } },
     resourceNodes: engine.state.resourceNodes.map((node) => ({ ...node })),
     resources: { ...engine.state.resources },

@@ -1,0 +1,263 @@
+.model-showcase {
+  --ms-gap: clamp(14px, 2.2vw, 38px);
+  --ms-ink: #f4eadb;
+  --ms-sub: #beb7aa;
+  --ms-line: #ede0c927;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 360px;
+  background: #111214;
+  color: var(--ms-ink);
+  font-size: 13px;
+}
+
+.model-showcase a { color: inherit; text-decoration: none; }
+.model-showcase button, .ms-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 13px;
+  height: 36px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ms-sub);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  white-space: nowrap;
+  transition: color .16s, background .16s, border-color .16s;
+}
+.model-showcase button:hover, .model-showcase a:hover {
+  color: var(--ms-ink);
+  background: #ffffff0c;
+}
+.model-showcase button[aria-pressed="true"] {
+  color: #ffca71;
+  border-color: #e6ad4c77;
+  background: #e6ad4c1a;
+}
+.model-showcase :is(button, a, input):focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+
+.ms-header, .ms-toolbar, .ms-presets, .ms-toggle, .ms-actions, .ms-actions label, .ms-header nav, .ms-guides > div {
+  display: flex;
+  align-items: center;
+}
+.ms-header, .ms-toolbar {
+  flex: none;
+  padding: 0 var(--ms-gap);
+  background: #18181a;
+}
+.ms-header {
+  min-height: 62px;
+  border-bottom: 1px solid var(--ms-line);
+  gap: 18px;
+}
+.ms-header-label {
+  padding-left: 18px;
+  border-left: 1px solid var(--ms-line);
+  color: var(--ms-sub);
+  letter-spacing: .1em;
+  white-space: nowrap;
+}
+.ms-header nav {
+  margin-inline: auto;
+  height: 62px;
+  gap: 3px;
+}
+.ms-header nav button {
+  height: 100%;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 0 clamp(10px, 1.2vw, 24px);
+}
+.ms-header nav button[aria-pressed="true"] {
+  background: linear-gradient(0deg, #edac4419, transparent 75%);
+  border-color: var(--accent);
+}
+.ms-link {
+  border-color: var(--ms-line);
+  margin-left: auto;
+}
+.ms-header nav + .ms-link { margin-left: 0; }
+.ms-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: size;
+}
+.ms-viewport, .ms-sheet {
+  position: absolute;
+  inset: 0;
+}
+.ms-viewport { display: grid; grid-template: 100% / 100%; place-items: center; }
+.ms-viewport canvas {
+  display: block;
+  height: 100%;
+  width: 100%;
+  cursor: grab;
+}
+.ms-viewport canvas:active { cursor: grabbing; }
+.ms-hud, .ms-guides {
+  pointer-events: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: absolute;
+  inset-inline: 0;
+  padding: 0 var(--ms-gap);
+}
+.ms-hud {
+  top: 0;
+  padding-block: 25px 35px;
+  background: linear-gradient(#101112cc, transparent);
+}
+.ms-hud h1 {
+  margin: 0;
+  padding-left: 13px;
+  font-size: clamp(17px,1.65vw,26px);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: .04em;
+  border-left: 3px solid var(--accent);
+}
+.ms-stats { display:flex; gap:20px; }
+.ms-stats span {
+  color: var(--ms-sub);
+  font: 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.ms-stats b {
+  display: block;
+  margin-top: 4px;
+  color: var(--ms-ink);
+  font: 500 18px var(--mono);
+  letter-spacing: 0;
+}
+.ms-guides {
+  bottom: 0;
+  padding-block: 30px 22px;
+  background: linear-gradient(transparent, #101112dd);
+  color: var(--ms-sub);
+  font-size: 12px;
+}
+.ms-guides > div { gap: 8px; pointer-events: auto; }
+.ms-guides button {
+  height: 32px;
+  font-size: 12px;
+  background: #171819e8;
+  border-color: var(--ms-line);
+}
+.ms-guides button[aria-pressed="true"] { background: #41311d; }
+.ms-guides button::before, .ms-toggle [data-team]::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #868481;
+}
+.ms-guides button[aria-pressed="true"]::before { background: var(--accent); }
+.ms-toggle [data-team="red"]::before { background: #f36954; }
+.ms-toggle [data-team="blue"]::before { background: #6abdff; }
+
+.ms-toolbar {
+  border-top: 1px solid var(--ms-line);
+  min-height: 74px;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 14px;
+}
+.ms-actions { gap: 12px; }
+.ms-actions > button { border-color: var(--ms-line); }
+.ms-toggle { background: #101011; border-radius: 4px; }
+.ms-actions .ms-fire {
+  background: #e7ad4c;
+  color: #1d180e;
+  font-weight: 700;
+}
+.ms-actions .ms-fire:hover { background: #ffca71; color: #211707; }
+.ms-actions .ms-fire:active { background: #d7912d; }
+.ms-actions label {
+  gap: 8px;
+  color: var(--ms-sub);
+  white-space: nowrap;
+}
+.ms-actions input { width: 110px; accent-color: var(--accent); }
+.ms-actions output { font: 12px var(--mono); min-width: 4ch; text-align: right; }
+.ms-sheet {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+}
+.ms-sheet > div {
+  font-size: clamp(12px, 1.05vw, 16px);
+  padding: clamp(10px, 1.45vw, 26px);
+  letter-spacing: .04em;
+  box-shadow: inset 0 0 0 .5px var(--ms-line);
+  background: linear-gradient(#0d0d11ad, transparent 23%);
+}
+.ms-sheet span {
+  margin-right: 10px;
+  font: 13px var(--mono);
+  color: var(--accent-2);
+}
+@container (aspect-ratio < 1/1) {
+  .ms-sheet {
+    grid-template-columns: repeat(2,1fr);
+    grid-template-rows: repeat(3,1fr);
+  }
+}
+@media (max-width: 1040px) {
+  .ms-header-label { display: none; }
+  .ms-header:has(nav) .brand-mark { gap: 6px; }
+  .ms-toolbar { flex-wrap: wrap; justify-content: center; }
+  .ms-actions { gap: 8px; }
+}
+@media (max-width: 850px) {
+  .ms-header { flex-wrap: wrap; min-height: 48px; padding-top: 6px; gap: 3px; }
+  .ms-header nav { order: 3; width: 100%; height: 42px; justify-content: space-between; }
+  .ms-header nav + .ms-link { margin-left: auto; }
+  .ms-header-label { display: block; margin-left: 10px; padding-left: 10px; font-size: 12px; }
+  .ms-hud { padding-block: 16px 20px; }
+  .ms-guides { padding-block: 15px; }
+  .ms-toolbar { padding-block: 10px; }
+  .ms-presets { width: 100%; justify-content: center; }
+  .ms-header nav button, .ms-toolbar button { padding-inline: 10px; }
+}
+@media (max-width: 580px) {
+  .model-showcase button, .ms-link { padding-inline: 7px; font-size: 12px; }
+  .ms-header nav { gap: 0; }
+  .ms-header nav button { padding-inline: 0; flex: 1 auto; }
+  .ms-hud h1 { padding-left: 8px; font-size: 15px; }
+  .ms-stats { gap: 12px; }
+  .ms-stats span { font-size: 10px; }
+  .ms-stats b { font-size: 15px; }
+  .ms-guides > span { display: none; }
+  .ms-guides { justify-content: flex-end; }
+  .ms-actions, .ms-actions label { gap: 4px; font-size: 12px; }
+  .ms-actions input { width: 18vw; }
+  .ms-sheet span { display:block; margin-bottom: 4px; font-size: 11px; }
+}
+@media (max-width: 385px) {
+  .ms-header-label { display: none; }
+  .model-showcase button { padding-inline: 4px; font-size: 11px; }
+  .ms-actions input { width: 15vw; }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .ms-header, .ms-toolbar { min-height: 40px; padding-block: 4px; flex-wrap: nowrap; }
+  .ms-header nav { height: 38px; order: 0; }
+  .ms-header .brand-mark, .ms-header-label { display: none; }
+  .ms-header nav button, .ms-toolbar button, .ms-actions label { font-size: 11px; padding-inline: 4px; }
+  .ms-presets { justify-content: flex-start; width: auto; }
+  .ms-actions input { width: 10vw; }
+  .ms-hud, .ms-guides { padding-block: 9px; }
+  .ms-guides > span { display: none; }
+}

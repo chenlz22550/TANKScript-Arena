@@ -11,17 +11,17 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
-        // Three.js gets its own vendor chunk; it is only fetched when the lazily imported 3D scene loads.
+        // Share the Three.js core but load add-ons like OrbitControls only where used.
         codeSplitting: {
           groups: [
-            { name: 'three', test: /node_modules[\\/]three[\\/]/, priority: 20 },
+            { name: 'three', test: /node_modules[\\/]three[\\/]build[\\/]/, priority: 20 },
             { name: 'codemirror', test: /node_modules[\\/](@codemirror|@lezer)[\\/]/, priority: 18 },
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 15 },
           ],
         },
       },
     },
-    // The lazily loaded three vendor chunk alone is ~550 kB; the main entry stays well below this limit.
+    // The lazily loaded three vendor chunk alone is ~585 kB; the main entry stays well below this limit.
     chunkSizeWarningLimit: 600,
   },
 })
