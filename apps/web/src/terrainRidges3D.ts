@@ -1,5 +1,6 @@
 import { fbmNoise, MAP_SIZE, TERRAIN, TERRAIN_CONFIGS, type Terrain } from '@tankscript/engine';
 import * as THREE from 'three';
+import { addSurfaceDetail } from './terrainDetail';
 
 const { MOUNTAIN, HIGHLAND } = TERRAIN;
 const plinth = -0.35;
@@ -33,7 +34,7 @@ const terrace = [
 ] as const;
 
 /** A continuous rock shell, built in map coordinates. The caller retains the walkable terrace tops. */
-export function createRidges(terrain: ArrayLike<number>): THREE.Group {
+export function createRidges(terrain: ArrayLike<number>, sheet?: THREE.Texture): THREE.Group {
   const group = new THREE.Group();
   group.name = 'canyon';
   const positions: number[] = [],
@@ -170,16 +171,15 @@ export function createRidges(terrain: ArrayLike<number>): THREE.Group {
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    const rock = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        flatShading: true,
-        roughness: 0.96,
-        metalness: 0.02,
-        envMapIntensity: 0.35,
-      }),
-    );
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.96,
+      metalness: 0.02,
+      envMapIntensity: 0.35,
+    });
+    if (sheet) addSurfaceDetail(material, sheet, true);
+    const rock = new THREE.Mesh(geometry, material);
     rock.name = 'stratified-rock';
     rock.castShadow = rock.receiveShadow = true;
     group.add(rock);

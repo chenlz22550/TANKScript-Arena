@@ -39,6 +39,7 @@ export function disposeObject(object: THREE.Object3D, keep?: THREE.Material) {
 export function safeMergeGeometries(parts: THREE.BufferGeometry[]) {
   if (!parts.length) throw new Error('Cannot merge empty geometry list');
   const colored = parts.some((g) => g.hasAttribute('color'));
+  const moving = parts.some((g) => g.hasAttribute('motion'));
   const normalized = parts.map((source) => {
     const g = source.index ? source.toNonIndexed() : source.clone();
     const count = g.getAttribute('position')?.count;
@@ -47,12 +48,14 @@ export function safeMergeGeometries(parts: THREE.BufferGeometry[]) {
     if (!g.hasAttribute('uv')) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
     if (colored && !g.hasAttribute('color'))
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+    if (moving && !g.hasAttribute('motion'))
+      g.setAttribute('motion', new THREE.BufferAttribute(new Float32Array(count * 4), 4));
     for (const [key, attr] of Object.entries(g.attributes)) {
-      if (!['position', 'normal', 'uv', 'color'].includes(key)) {
+      if (!['position', 'normal', 'uv', 'color', 'motion'].includes(key)) {
         g.deleteAttribute(key);
         continue;
       }
-      if (attr.count !== count || attr.itemSize !== (key === 'uv' ? 2 : 3))
+      if (attr.count !== count || attr.itemSize !== (key === 'uv' ? 2 : key === 'motion' ? 4 : 3))
         throw new Error(`Invalid geometry attribute ${key}`);
       if (!(attr.array instanceof Float32Array) || attr.normalized) {
         const floats = new Float32Array(count * attr.itemSize);
@@ -69,9 +72,74 @@ export function safeMergeGeometries(parts: THREE.BufferGeometry[]) {
 }
 
 type Point = [number, number, number];
+
+/** A box with one flat chamfer on every edge: 6 faces, 12 edge strips and 8 corner facets. */
+export function chamferBox(w: number, h: number, d: number, cut: number) {
+  const half = [w / 2, h / 2, d / 2];
+  const positions: number[] = [],
+    normals: number[] = [],
+    uvs: number[] = [];
+  function facet(points: number[][]) {
+    const n = points.reduce((sum, p) => sum.map((v, i) => v + p[i]), [0, 0, 0]);
+    const a = new THREE.Vector3().fromArray(points[1]).sub(new THREE.Vector3().fromArray(points[0]));
+    const b = new THREE.Vector3().fromArray(points[2]).sub(new THREE.Vector3().fromArray(points[0]));
+    const normal = a.cross(b).normalize();
+    if (normal.dot(new THREE.Vector3().fromArray(n)) < 0) {
+      points.reverse();
+      normal.negate();
+    }
+    const size = normal.toArray().map(Math.abs);
+    const axis = size.indexOf(Math.max(...size));
+    const [s, t] = axis === 0 ? [2, 1] : axis === 1 ? [0, 2] : [0, 1];
+    for (let i = 1; i < points.length - 1; i++)
+      for (const p of [points[0], points[i], points[i + 1]]) {
+        positions.push(...p);
+        normals.push(normal.x, normal.y, normal.z);
+        uvs.push(p[s] / (2 * half[s]) + 0.5, p[t] / (2 * half[t]) + 0.5);
+      }
+  }
+  // The corner of face `axis` nearest to the box corner given by `signs`.
+  const corner = (axis: number, signs: number[]) => half.map((size, i) => signs[i] * (i === axis ? size : size - cut));
+  const at = (axis: number, sign: number, u: number, v: number) => {
+    const signs = [0, 0, 0];
+    signs[axis] = sign;
+    signs[(axis + 1) % 3] = u;
+    signs[(axis + 2) % 3] = v;
+    return signs;
+  };
+  for (let axis = 0; axis < 3; axis++)
+    for (const s of [-1, 1]) {
+      facet(
+        [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ].map(([u, v]) => corner(axis, at(axis, s, u, v))),
+      );
+      const next = (axis + 1) % 3;
+      for (const u of [-1, 1])
+        facet([
+          corner(axis, at(axis, s, u, -1)),
+          corner(axis, at(axis, s, u, 1)),
+          corner(next, at(axis, s, u, 1)),
+          corner(next, at(axis, s, u, -1)),
+        ]);
+    }
+  for (const x of [-1, 1])
+    for (const y of [-1, 1]) for (const z of [-1, 1]) facet([0, 1, 2].map((axis) => corner(axis, [x, y, z])));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  return g;
+}
+
 /** Each part is consumed once. Bake transforms and UV tiles into one mesh per moving assembly. */
 export class Parts {
   private parts: THREE.BufferGeometry[] = [];
+  /** Detailed assemblies get chamfered edges and rounder cylinders from the same measurements. */
+  constructor(readonly detail = false) {}
   add(g: THREE.BufferGeometry, surface: Surface, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     const [u, v, size] = atlas[typeof surface === 'number' ? 'paint' : surface];
     const tint = new THREE.Color(typeof surface === 'number' ? surface : 0xffffff);
@@ -110,10 +178,24 @@ export class Parts {
     this.parts.push(g);
   }
   box(s: Surface, w: number, h: number, d: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-    this.add(new THREE.BoxGeometry(w, h, d), s, x, y, z, rx, ry, rz);
+    const least = Math.min(w, h, d);
+    const shape =
+      this.detail && least >= 0.055
+        ? chamferBox(w, h, d, Math.min(0.016, least * 0.24))
+        : new THREE.BoxGeometry(w, h, d);
+    this.add(shape, s, x, y, z, rx, ry, rz);
   }
   cyl(s: Surface, rt: number, rb: number, h: number, segments: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-    this.add(new THREE.CylinderGeometry(rt, rb, h, segments), s, x, y, z, rx, ry, rz);
+    this.add(
+      new THREE.CylinderGeometry(rt, rb, h, this.detail ? Math.min(28, segments * 2) : segments),
+      s,
+      x,
+      y,
+      z,
+      rx,
+      ry,
+      rz,
+    );
   }
   beam(s: Surface, width: number, start: Point, end: Point) {
     const a = new THREE.Vector3(...start),
@@ -153,12 +235,13 @@ function measure(object: THREE.Object3D, sweep: boolean) {
   visit(object, new THREE.Matrix4().makeTranslation(-object.position.x, -object.position.y, -object.position.z), 0);
   return max;
 }
+export const sweptRadius = (object: THREE.Object3D) => measure(object, true);
 export function footprintRadius(object: THREE.Object3D, _round = false) {
   return measure(object, false);
 }
-export function fitFootprint(group: THREE.Group, radius: number, margin = 0.96, _round = false) {
+export function fitFootprint(group: THREE.Group, radius: number, margin = 0.96, _round = false, reach = 0) {
   group.scale.setScalar(1);
-  let native = measure(group, true);
+  let native = Math.max(reach, measure(group, true));
   // Preserve the original Titan scale, including its animated limbs' clearance.
   if (group.name.endsWith('-titan-mech')) {
     const { min, max } = new THREE.Box3().setFromObject(group);

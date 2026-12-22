@@ -8,11 +8,12 @@ import {
   TERRAIN_CONFIGS,
 } from '@tankscript/engine';
 import type { Terrain } from '@tankscript/engine';
-import { seeded } from './models/constants';
+import { palette, seeded } from './models/constants';
 import { disposeObject } from './models/geometry';
 import { createFacilities } from './terrainFacilities3D';
 import { createRidges } from './terrainRidges3D';
 import { TerrainProps } from './terrainProps3D';
+import { addSurfaceDetail, addWaterSurface, depthTexture, detailTexture } from './terrainDetail';
 
 export { createTerrainDiorama } from './terrainProps3D';
 
@@ -252,17 +253,20 @@ function paintGround(terrain: ArrayLike<number>) {
   // Irregular impact bowls with a leeward rim and a fan of ejected gravel.
   const rnd = seeded(91);
   const hotspots = createResourceNodes().filter((n) => n.kind === 'front' || n.kind === 'core' || n.kind === 'flank');
-  const craters: Array<[number, number, number]> = [];
+  const sites: Array<[number, number, number]> = [];
   for (const n of hotspots)
     for (let i = 0; i < (n.kind === 'core' ? 14 : 8); i += 1) {
       const a = rnd() * Math.PI * 2,
         d = 4.5 + rnd() * 9,
         r = 0.45 + rnd() * 0.8;
-      craters.push([n.x + Math.cos(a) * d, n.y + Math.sin(a) * d, r]);
+      sites.push([n.x + Math.cos(a) * d, n.y + Math.sin(a) * d, r]);
     }
-  for (const [x, y, r] of craters) {
+  // The caller raises a rim around exactly the bowls that were painted.
+  const craters = sites.filter(([x, y]) => {
     const k = at(Math.floor(x), Math.floor(y));
-    if ((k !== 0 && k !== 3) || Math.hypot(x - HALF, y - HALF) < 6.5) continue;
+    return (k === 0 || k === 3) && Math.hypot(x - HALF, y - HALF) >= 6.5;
+  });
+  for (const [x, y, r] of craters) {
     ctx.save();
     ctx.translate(x * PX, y * PX);
     ctx.scale(PX * r, PX * r * 0.84);
@@ -341,7 +345,7 @@ function paintGround(terrain: ArrayLike<number>) {
       ctx.lineWidth = 1.1;
       strokePath(pts);
     }
-  return { canvas, swampDepth };
+  return { canvas, swampDepth, craters };
 }
 
 function buildRoads(props: TerrainProps, at: (x: number, y: number) => number) {
@@ -495,61 +499,60 @@ export function buildBattlefield(terrain: ArrayLike<number>, renderer: THREE.Web
   const textures: THREE.Texture[] = [];
 
   // One continuous height mesh for all drivable surfaces.
-  const { canvas, swampDepth } = paintGround(terrain);
+  const { canvas, swampDepth, craters } = paintGround(terrain);
+  const sheet = detailTexture();
+  textures.push(sheet);
+  const clock = { value: 0 };
   const ground = new THREE.CanvasTexture(canvas);
   ground.colorSpace = THREE.SRGBColorSpace;
   ground.anisotropy = renderer.capabilities.getMaxAnisotropy();
   ground.minFilter = THREE.LinearMipmapLinearFilter;
   ground.magFilter = THREE.LinearFilter;
   textures.push(ground);
-  const surface = new THREE.Mesh(
-    terrainGeometry(terrain),
-    new THREE.MeshStandardMaterial({
-      envMapIntensity: 0.35,
-      map: ground,
-      roughness: 0.93,
-      metalness: 0.02,
-      bumpMap: ground,
-      bumpScale: 0.043,
-    }),
-  );
+  const soil = new THREE.MeshStandardMaterial({
+    envMapIntensity: 0.35,
+    map: ground,
+    roughness: 0.93,
+    metalness: 0.02,
+    bumpMap: ground,
+    bumpScale: 0.043,
+  });
+  addSurfaceDetail(soil, sheet, false);
+  const surface = new THREE.Mesh(terrainGeometry(terrain), soil);
   surface.name = 'drivable-surface';
   surface.receiveShadow = true;
   surface.castShadow = true;
   group.add(surface);
 
-  for (const layer of [createRidges(terrain), createFacilities(terrain)]) {
+  for (const layer of [createRidges(terrain, sheet), createFacilities(terrain)]) {
     layer.position.set(-HALF, 0, -HALF);
     group.add(layer);
   }
 
   // Swamp water: low-roughness, slightly reflective translucent surface over the murky bed.
-  const ripples = waveTexture();
-  ripples.repeat.set(SIZE / 6, SIZE / 5);
-  textures.push(ripples);
   if (swampDepth.some((d) => d > 0)) {
     // Terrain occludes the sheet. The waterline intersects each sloping bank continuously.
-    const geometry = new THREE.PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2).translate(0, elevationOf(4) + 0.06, 0);
-    const sheet = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({
-        envMapIntensity: 0.65,
-        color: 0x245456,
-        roughness: 0.24,
-        metalness: 0.28,
-        bumpMap: ripples,
-        bumpScale: 0.079,
-        transparent: true,
-        opacity: 0.59,
-        depthWrite: false,
-      }),
-    );
-    sheet.receiveShadow = true;
-    sheet.name = 'swamp-water';
-    group.add(sheet);
+    const level = elevationOf(4) + 0.06;
+    const geometry = new THREE.PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2).translate(0, level, 0);
+    const waves = waveTexture();
+    const depth = depthTexture(SIZE, level, (x, z) => surfaceHeight(terrain, x, z));
+    textures.push(waves, depth);
+    const material = new THREE.MeshStandardMaterial({
+      envMapIntensity: 0.5,
+      color: 0x174246,
+      roughness: 0.24,
+      metalness: 0.1,
+      transparent: true,
+      depthWrite: false,
+    });
+    addWaterSurface(material, clock, waves, depth, SIZE);
+    const water = new THREE.Mesh(geometry, material);
+    water.receiveShadow = true;
+    water.name = 'swamp-water';
+    group.add(water);
   }
 
-  const props = new TerrainProps();
+  const props = new TerrainProps(clock);
   const rnd = seeded(2024);
   const foliageBase = elevationOf(3);
   const sides = [
@@ -634,6 +637,87 @@ export function buildBattlefield(terrain: ArrayLike<number>, renderer: THREE.Web
       }
     return true;
   }
+  /** Crater lips and war debris. A separate seed leaves the vegetation and rocks where they were. */
+  function dressBattlefield() {
+    const random = seeded(5077);
+    const spin = () => random() * Math.PI * 2;
+    for (const [x, z, r] of craters) {
+      // Bowls cut by a road or a bank stay flat.
+      if (!clear(x, z, r * 1.45)) continue;
+      const ground = surfaceHeight(terrain, x, z);
+      props.add('crater', x, ground, z, spin(), random() < 0.5 ? 0x8a6544 : 0x79573c, r, r * 0.8, r * 0.88);
+      for (let i = 0; i < 4; i++) {
+        const a = spin(),
+          d = r * (1.1 + random() * 0.6),
+          s = 0.05 + random() * 0.07;
+        props.rock(x + Math.cos(a) * d, ground + s * 0.3, z + Math.sin(a) * d, spin(), s, s * 0.5, s * 0.8);
+      }
+    }
+    // Keep scenery away from bases and capture points, where fights and spawns need a clean read.
+    const landmarks = [...Object.values(BASE_POSITIONS), ...createResourceNodes()];
+    const open = (x: number, z: number, radius: number, distance: number) =>
+      clear(x, z, radius) && landmarks.every((n) => Math.hypot(n.x - x, n.y - z) > distance);
+    const nearRock = (x: number, z: number) => {
+      for (let dz = -2; dz <= 2; dz++)
+        for (let dx = -2; dx <= 2; dx++) if (kindAt(Math.floor(x) + dx, Math.floor(z) + dz) === 1) return true;
+      return false;
+    };
+    const scatter = (count: number, tries: number, place: (x: number, z: number) => boolean) => {
+      for (let i = 0; i < tries && count > 0; i++)
+        if (place(3 + random() * (SIZE - 6), 3 + random() * (SIZE - 6))) count--;
+    };
+    scatter(64, 1500, (x, z) => {
+      if (!open(x, z, 0.4, 8)) return false;
+      const s = 0.75 + random() * 0.6;
+      props.add('deadTree', x, 0, z, spin(), random() < 0.5 ? 0x5e4a3a : 0x6f5b48, s);
+      return true;
+    });
+    // Ruins and pipework lean on existing cover instead of blocking open lanes.
+    scatter(26, 5000, (x, z) => {
+      if (!nearRock(x, z) || !open(x, z, 0.75, 9)) return false;
+      const yaw = Math.round(random() * 4) * (Math.PI / 2) + (random() - 0.5) * 0.3;
+      props.add('ruin', x, 0, z, yaw, random() < 0.5 ? 0xa58f73 : 0x968470, 0.85 + random() * 0.35);
+      return true;
+    });
+    scatter(20, 5000, (x, z) => {
+      if (!nearRock(x, z) || !open(x, z, 0.7, 9)) return false;
+      props.add('pipes', x, 0, z, spin(), 0xffffff, 0.85 + random() * 0.3);
+      return true;
+    });
+    scatter(34, 1500, (x, z) => {
+      if (!open(x, z, 0.35, 7)) return false;
+      props.add('crates', x, 0, z, spin(), random() < 0.5 ? 0xffffff : 0xd9ccb0, 0.8 + random() * 0.35);
+      return true;
+    });
+    // Lamp posts line the armored roads at even intervals, alternating sides.
+    let side = 1;
+    for (const road of ROAD_PATHS)
+      for (let s = 1; s < road.pts.length; s++) {
+        const [x1, z1] = road.pts[s - 1],
+          [x2, z2] = road.pts[s];
+        const length = Math.hypot(x2 - x1, z2 - z1);
+        const ux = (x2 - x1) / length,
+          uz = (z2 - z1) / length;
+        for (let d = 5.5; d < length - 2; d += 11) {
+          side = -side;
+          const off = (road.r + 1.15) * side;
+          const x = x1 + ux * d - uz * off,
+            z = z1 + uz * d + ux * off;
+          if (!open(x, z, 0.2, 6.4)) continue;
+          // The arm reaches back over the carriageway.
+          const yaw = Math.atan2(ux * side, -uz * side) + Math.PI;
+          props.lamp(x, 0, z, yaw);
+        }
+      }
+    // Relay masts guard the four corners of each base apron.
+    for (const [team, b] of Object.entries(BASE_POSITIONS))
+      for (let i = 0; i < 4; i++) {
+        const a = Math.PI / 4 + (i * Math.PI) / 2 + 0.36;
+        const x = b.x + Math.cos(a) * 6.6,
+          z = b.y + Math.sin(a) * 6.6;
+        if (clear(x, z, 0.3)) props.mast(x, 0, z, spin(), palette[team as 'red' | 'blue'].light);
+      }
+  }
   function emplacement(cx: number, cz: number, radius: number, center: number, span: number, equipmentRadius: number) {
     const count = Math.floor((radius * span) / 0.487);
     const step = span / count;
@@ -669,6 +753,7 @@ export function buildBattlefield(terrain: ArrayLike<number>, renderer: THREE.Web
     const forward = Math.atan2(HALF - n.y, HALF - n.x);
     emplacement(n.x, n.y, 4.55, forward + 0.79, 0.54, n.kind === 'front' || n.kind === 'flank' ? 5.32 : 0);
   }
+  dressBattlefield();
   const decorations = props.build();
   decorations.position.set(-HALF, 0, -HALF);
   group.add(decorations);
@@ -676,7 +761,7 @@ export function buildBattlefield(terrain: ArrayLike<number>, renderer: THREE.Web
   return {
     group,
     update: (now) => {
-      ripples.offset.y = (now * 0.000019) % 1;
+      clock.value = now / 1000;
     },
     dispose: () => {
       textures.forEach((t) => t.dispose());

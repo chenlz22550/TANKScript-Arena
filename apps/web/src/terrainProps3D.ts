@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { seeded } from './models/constants';
 import { safeMergeGeometries } from './models/geometry';
+import { addWind, type Clock } from './terrainDetail';
 
 type Point = [number, number, number];
 const tau = 2 * Math.PI;
@@ -113,11 +114,13 @@ function foliage() {
     faces: number[] = [],
     tones: number[] = [];
   const random = seeded(634);
-  const n = 12;
+  const n = 14;
   for (const [radius, base, height, tone] of [
-    [0.53, 0.42, 0.89, 0.83],
-    [0.43, 0.83, 0.78, 1],
-    [0.31, 1.21, 0.67, 1.17],
+    [0.55, 0.34, 0.62, 0.72],
+    [0.49, 0.62, 0.62, 0.86],
+    [0.4, 0.92, 0.6, 1],
+    [0.3, 1.21, 0.52, 1.12],
+    [0.185, 1.48, 0.44, 1.26],
   ]) {
     const k = points.length;
     const phase = random() * tau;
@@ -126,7 +129,7 @@ function foliage() {
     for (let i = 0; i < n; i++) {
       const a = phase + ((i + random() * 0.2) * tau) / n;
       const r = radius * (i % 2 ? 0.67 : 1) * (0.86 + random() * 0.17);
-      points.push([r * Math.cos(a), base + (i % 2 ? 0.095 : -0.01) + random() * 0.09, r * Math.sin(a)]);
+      points.push([r * Math.cos(a), base + (i % 2 ? 0.11 : -0.06) + random() * 0.08, r * Math.sin(a)]);
       tones.push(tone * (i % 2 ? 0.56 : 1));
       const j = k + 2 + i,
         next = k + 2 + ((i + 1) % n);
@@ -232,7 +235,178 @@ function supplies() {
   return safeMergeGeometries(parts);
 }
 
+/** Raised lip around a painted shell hole: steep inside, shallow outside, broken by slumps. */
+function crater() {
+  const random = seeded(812);
+  const n = 20;
+  const points: Point[] = [],
+    tones: number[] = [],
+    faces: number[] = [];
+  const profile = [
+    [0.66, -0.02, 0.36],
+    [0.86, 0.075, 0.95],
+    [1.02, 0.095, 1.22],
+    [1.42, -0.015, 0.82],
+  ];
+  const lumps = Array.from({ length: n }, () => 0.55 + random() * 0.75);
+  profile.forEach(([r, h, tone], row) => {
+    for (let i = 0; i < n; i++) {
+      const a = (i * tau) / n;
+      const reach = r * (1 + (random() - 0.5) * 0.09);
+      points.push([Math.cos(a) * reach, h > 0 ? h * lumps[i] : h, Math.sin(a) * reach]);
+      tones.push(tone * (0.9 + random() * 0.2));
+      if (!row) continue;
+      const j = (i + 1) % n,
+        inner = (row - 1) * n,
+        outer = row * n;
+      faces.push(inner + i, inner + j, outer + i, inner + j, outer + j, outer + i);
+    }
+  });
+  return surface(points, faces, tones);
+}
+
+function limb(from: Point, to: Point, r0: number, r1: number, color: number) {
+  const a = new THREE.Vector3(...from),
+    delta = new THREE.Vector3(...to).sub(a);
+  const g = new THREE.CylinderGeometry(r1, r0, delta.length(), 5, 1);
+  g.translate(0, delta.length() / 2, 0);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize()));
+  return tint(g.translate(a.x, a.y, a.z), color);
+}
+
+function deadTree() {
+  const random = seeded(2291);
+  const parts: THREE.BufferGeometry[] = [];
+  function grow(from: Point, direction: THREE.Vector3, length: number, radius: number, depth: number) {
+    const end: Point = [from[0] + direction.x * length, from[1] + direction.y * length, from[2] + direction.z * length];
+    parts.push(limb(from, end, radius, radius * 0.6, depth ? 0xe8dccd : 0xc7b8a6));
+    if (depth === 3) return;
+    for (let i = 0; i < (depth ? 2 : 3); i++) {
+      const a = random() * tau;
+      const next = direction
+        .clone()
+        .multiplyScalar(0.8)
+        .add(new THREE.Vector3(Math.cos(a) * 0.75, 0.2 + random() * 0.25, Math.sin(a) * 0.75))
+        .normalize();
+      grow(end, next, length * (0.55 + random() * 0.18), radius * 0.6, depth + 1);
+    }
+  }
+  grow([0, -0.03, 0], new THREE.Vector3(0.12, 1, 0.05).normalize(), 0.5, 0.075, 0);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * tau) / 4 + 0.4;
+    parts.push(limb([0, 0.09, 0], [Math.cos(a) * 0.2, -0.02, Math.sin(a) * 0.2], 0.036, 0.015, 0xb5a693));
+  }
+  return safeMergeGeometries(parts);
+}
+
+/** Corner of a shelled building: stepped break line, window gap, exposed bars and fallen blocks. */
+function ruin() {
+  const random = seeded(6121);
+  const parts: THREE.BufferGeometry[] = [];
+  const brick = (w: number, h: number, d: number, x: number, y: number, z: number, yaw = 0) => {
+    const shade = 0.78 + random() * 0.26;
+    const g = new THREE.BoxGeometry(w, h, d).rotateY(yaw).translate(x, y, z);
+    parts.push(tint(g, new THREE.Color(shade, shade * 0.98, shade * 0.95).getHex()));
+  };
+  const course = 0.15;
+  [5, 5, 4, 3, 3, 1].forEach((count, row) => {
+    for (let i = 0; i < count; i++) {
+      if ((row === 2 || row === 3) && i === 1) continue;
+      brick(0.225, course - 0.012, 0.13, -0.52 + i * 0.235 + (row % 2) * 0.03, course * (row + 0.5), 0.34);
+    }
+    for (let i = 0; i < Math.max(1, count - 2); i++)
+      brick(0.13, course - 0.012, 0.225, -0.57, course * (row + 0.5), 0.17 - i * 0.235);
+  });
+  brick(1.24, 0.05, 0.92, 0, 0.012, 0);
+  for (let i = 0; i < 9; i++) {
+    const s = 0.05 + random() * 0.09;
+    brick(s * 1.6, s, s * 1.2, -0.3 + random() * 0.85, s * 0.5 + 0.03, -0.4 + random() * 0.6, random() * 3);
+  }
+  for (const x of [-0.4, -0.12, 0.2])
+    parts.push(limb([x, 0.5, 0.34], [x + 0.05, 0.86 + random() * 0.14, 0.3], 0.011, 0.008, 0x54382a));
+  return safeMergeGeometries(parts);
+}
+
+function pipes() {
+  const parts: THREE.BufferGeometry[] = [];
+  const tube = (r: number, length: number, y: number, z: number, color: number) => {
+    parts.push(tint(new THREE.CylinderGeometry(r, r, length, 9).rotateZ(Math.PI / 2).translate(0, y, z), color));
+    for (const s of [-1, 1]) {
+      const flange = new THREE.CylinderGeometry(r * 1.28, r * 1.28, 0.05, 9).rotateZ(Math.PI / 2);
+      parts.push(tint(flange.translate((s * length) / 2, y, z), 0x5a5652));
+      const bore = new THREE.CircleGeometry(r * 0.8, 9).rotateY((s * Math.PI) / 2);
+      parts.push(tint(bore.translate(s * (length / 2 + 0.027), y, z), 0x14110f));
+    }
+  };
+  tube(0.125, 1.3, 0.16, -0.16, 0x8c5a3a);
+  tube(0.125, 1.2, 0.16, 0.16, 0x7a6f62);
+  tube(0.12, 1.25, 0.39, 0, 0x9a6a42);
+  for (const x of [-0.42, 0.42]) parts.push(box(0x4a3b2d, 0.09, 0.05, 0.74, x, 0.02, 0));
+  return safeMergeGeometries(parts);
+}
+
+function crates() {
+  const parts: THREE.BufferGeometry[] = [];
+  const crate = (w: number, h: number, d: number, x: number, y: number, z: number, yaw: number, color: number) => {
+    const pieces = [box(color, w, h, d, 0, h / 2, 0), box(0x3f3a30, w + 0.012, 0.025, d + 0.012, 0, h * 0.8, 0)];
+    for (const s of [-1, 1]) pieces.push(box(0x4b4538, 0.026, h + 0.01, d + 0.014, s * w * 0.32, h / 2, 0));
+    parts.push(safeMergeGeometries(pieces).rotateY(yaw).translate(x, y, z));
+  };
+  crate(0.36, 0.17, 0.2, 0, 0, 0, 0.2, 0x5f6440);
+  crate(0.3, 0.15, 0.18, 0.03, 0.17, 0.01, -0.25, 0x6d6b46);
+  crate(0.28, 0.14, 0.2, -0.32, 0, 0.17, 1.1, 0x76653f);
+  for (let i = 0; i < 3; i++)
+    parts.push(
+      tint(
+        new THREE.CylinderGeometry(0.026, 0.026, 0.24, 6)
+          .rotateZ(Math.PI / 2)
+          .rotateY(0.5 + i * 0.2)
+          .translate(0.24 + i * 0.03, 0.026, -0.2 + i * 0.07),
+        0xb98d42,
+      ),
+    );
+  return safeMergeGeometries(parts);
+}
+
+// Mast with one arm along +X, matching the placement yaw in terrainArt3D.
+function lampPost() {
+  return safeMergeGeometries([
+    box(0x5c5750, 0.2, 0.08, 0.2, 0, 0.04, 0),
+    limb([0, 0.06, 0], [0, 1.52, 0], 0.036, 0.022, 0x57585a),
+    limb([0, 1.5, 0], [0.42, 1.62, 0], 0.02, 0.015, 0x57585a),
+    box(0x3c3e40, 0.2, 0.04, 0.1, 0.47, 1.62, 0),
+  ]);
+}
+
+function mast() {
+  const parts = [box(0x6a645a, 0.36, 0.09, 0.36, 0, 0.045, 0)];
+  const span = (y: number) => 0.12 - y * 0.03;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * tau) / 4 + tau / 8;
+    const p = (y: number, k = 0): Point => {
+      const b = a + (k * tau) / 4;
+      return [Math.cos(b) * span(y), y, Math.sin(b) * span(y)];
+    };
+    parts.push(limb(p(0.08), p(2.5), 0.016, 0.012, 0x6d7072));
+    for (let k = 0; k < 6; k++) parts.push(limb(p(0.1 + k * 0.4), p(0.5 + k * 0.4, 1), 0.008, 0.008, 0x808285));
+  }
+  parts.push(limb([0, 2.45, 0], [0, 3, 0], 0.014, 0.006, 0x8d8f92));
+  parts.push(
+    tint(new THREE.CylinderGeometry(0.13, 0.05, 0.05, 10).rotateX(Math.PI / 2).translate(0, 2.1, 0.13), 0xb7b2a4),
+  );
+  return safeMergeGeometries(parts);
+}
+
 const shapes = {
+  crater,
+  deadTree,
+  ruin,
+  pipes,
+  crates,
+  lampPost,
+  mast,
+  lampGlow: () => new THREE.BoxGeometry(0.25, 0.026, 0.15).translate(0.47, 1.612, 0),
+  beacon: () => new THREE.SphereGeometry(0.045, 8, 6).translate(0, 3.02, 0),
   ridge: () => rock(0),
   outcrop: () => rock(1),
   ledge: () => rock(2),
@@ -269,6 +443,8 @@ type Placement = {
 export class TerrainProps {
   private batches = new Map<Kind, Placement[]>();
   private random = seeded(2024);
+
+  constructor(private clock: Clock = { value: 0 }) {}
 
   add(kind: Kind, x: number, y: number, z: number, yaw = 0, tint = 0xffffff, sx = 1, sy = sx, sz = sx, lean = 0) {
     let batch = this.batches.get(kind);
@@ -318,6 +494,16 @@ export class TerrainProps {
     this.add('reflector', x, y, z, yaw, 0xffb43d);
   }
 
+  lamp(x: number, y: number, z: number, yaw: number) {
+    this.add('lampPost', x, y, z, yaw);
+    this.add('lampGlow', x, y, z, yaw, 0xffc472);
+  }
+
+  mast(x: number, y: number, z: number, yaw: number, color: number) {
+    this.add('mast', x, y, z, yaw);
+    this.add('beacon', x, y, z, yaw, color);
+  }
+
   bag(x: number, y: number, z: number, angle: number) {
     const tones = [0xad9064, 0x9c8359, 0xb39a72, 0x978057];
     this.add(
@@ -340,7 +526,9 @@ export class TerrainProps {
       color = new THREE.Color();
     for (const [kind, items] of this.batches) {
       const geometry = shapes[kind]();
-      const steel = kind === 'bridge' || kind === 'bridgeDeck' || kind === 'hedgehog' || kind === 'supplies';
+      const steel =
+        kind === 'bridge' || kind === 'bridgeDeck' || kind === 'hedgehog' || kind === 'supplies' || kind === 'mast';
+      const glow = kind === 'reflector' || kind === 'lampGlow' || kind === 'beacon';
       const material = new THREE.MeshStandardMaterial({
         vertexColors: geometry.hasAttribute('color'),
         flatShading: kind !== 'sandbag',
@@ -351,7 +539,15 @@ export class TerrainProps {
         emissive: kind === 'reflector' ? 0xf19422 : 0,
         emissiveIntensity: 0.83,
       });
-      const mesh = new THREE.InstancedMesh(geometry, material, items.length);
+      if (kind === 'foliage' || kind === 'reeds') addWind(material, this.clock, kind === 'reeds' ? 0.55 : 0.022);
+      const mesh = new THREE.InstancedMesh(
+        geometry,
+        // Lamps take their instance color straight into HDR, bright enough to bloom.
+        glow && kind !== 'reflector'
+          ? new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 3.4, 3.4) })
+          : material,
+        items.length,
+      );
       mesh.name = kind;
       items.forEach((item, i) => {
         dummy.position.set(item.x, item.y, item.z);
@@ -363,7 +559,7 @@ export class TerrainProps {
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.castShadow = kind !== 'reflector' && kind !== 'reeds' && kind !== 'marking';
+      mesh.castShadow = !glow && kind !== 'crater' && kind !== 'reeds' && kind !== 'marking';
       mesh.receiveShadow = true;
       group.add(mesh);
     }

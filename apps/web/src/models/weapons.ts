@@ -231,8 +231,14 @@ const fragmentShader = `
       halo += .25*exp(-dist*dist*27.)*envelope;
     #endif
     float power = clamp(halo+core,0.,1.) * intensity;
-    vec3 color = mix(tint,vec3(1.),min(core*1.4,1.));
-    gl_FragColor = vec4(color, power);
+    #ifdef LASER
+      // Keep the faction hue as the burst fades; only a fresh beam burns white at its centre.
+      vec3 color = mix(tint,vec3(1.),min(core,1.)*.75*intensity*intensity);
+    #else
+      vec3 color = mix(tint,vec3(1.),min(core*1.4,1.));
+    #endif
+    // Above display white, so beams and engine flames feed the bloom pass.
+    gl_FragColor = vec4(color*(1.25+1.9*min(core,1.)), power);
     #include <colorspace_fragment>
   }`;
 

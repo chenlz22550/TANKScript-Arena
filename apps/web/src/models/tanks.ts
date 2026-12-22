@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { UNIT_CONFIGS } from '@tankscript/engine';
 import { palette, type TankTeam, type TankModelType } from './constants';
-import { fitFootprint, mesh, Parts, sharedGeometry } from './geometry';
-import { armorMaterial, contactShadow } from './materials';
+import { fitFootprint, mesh, Parts, sharedGeometry, sweptRadius } from './geometry';
+import { armorMaterial, contactShadow, runningGearMaterial } from './materials';
+import { atlas, type Surface, TREAD_RIB } from './textures';
 
 const halfPi = Math.PI / 2;
 const sides = [-1, 1];
@@ -17,6 +18,125 @@ const specs = {
   heavy: { length: 2.66, width: 1.86, track: 0.37, deck: 0.65, wheels: 6, pivot: 0.275, recoil: 0.105 },
 };
 type Profile = [number, number][];
+/** Track pitch in model units. Every loop is stretched slightly to hold a whole number of links. */
+const LINK = 0.086;
+
+function tag(g: THREE.BufferGeometry, part: number, side: number, a = 0, b = 0, c = 0) {
+  const n = g.getAttribute('position').count;
+  const motion = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) motion.set([part * side, a, b, c], i * 4);
+  return g.setAttribute('motion', new THREE.BufferAttribute(motion, 4));
+}
+
+/** Runs the tread texture around the whole loop. Local X is the width, (Y, Z) the outline. */
+function tread(p: Parts, path: Profile, width: number, x: number, side: number) {
+  const lengths = path.map(([z, y], i) => {
+    const [nz, ny] = path[(i + 1) % path.length];
+    return Math.hypot(nz - z, ny - y);
+  });
+  const total = lengths.reduce((a, b) => a + b);
+  const links = Math.round(total / LINK);
+  const rim = 0.052;
+  const top = Math.max(...path.map(([, y]) => y));
+  const midZ = path.reduce((sum, [z]) => sum + z, 0) / path.length,
+    midY = path.reduce((sum, [, y]) => sum + y, 0) / path.length;
+  const halfZ = Math.max(...path.map(([z]) => Math.abs(z - midZ))),
+    halfY = Math.max(...path.map(([, y]) => Math.abs(y - midY)));
+  const inner = path.map(([z, y]): [number, number] => [
+    midZ + (z - midZ) * (1 - rim / halfZ),
+    midY + (y - midY) * (1 - rim / halfY),
+  ]);
+  const positions: number[] = [],
+    uvs: number[] = [];
+  const outer = (width / 2) * side;
+  // Parts.add insets every tile by 14 px. Express the rib positions in that mapping.
+  const size = atlas.track[2];
+  const v = (ribs: number) => (16 + ribs * TREAD_RIB - 14) / (size - 28);
+  const quad = (points: number[][], coords: number[][], flip: boolean) => {
+    for (const i of flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]) {
+      positions.push(...points[i]);
+      uvs.push(...coords[i]);
+    }
+  };
+  let start = 0;
+  path.forEach(([z0, y0], i) => {
+    const j = (i + 1) % path.length;
+    const [z1, y1] = path[j];
+    const [iz0, iy0] = inner[i],
+      [iz1, iy1] = inner[j];
+    const ribs = (lengths[i] / total) * links;
+    // One quad spans at most five ribs, leaving room for the scroll inside the atlas tile.
+    const count = Math.ceil(ribs / 5);
+    for (let k = 0; k < count; k++) {
+      const a = k / count,
+        b = (k + 1) / count;
+      const first = start + ribs * a;
+      const v0 = v(first % 1),
+        v1 = v((first % 1) + ribs / count);
+      const mix = (from: number, to: number, t: number) => from + (to - from) * t;
+      const za = mix(z0, z1, a),
+        zb = mix(z0, z1, b),
+        ya = mix(y0, y1, a),
+        yb = mix(y0, y1, b);
+      // The run under the fender and the contact patch are never visible.
+      if (Math.abs(y1 - y0) > 1e-6)
+        quad(
+          [
+            [-width / 2, ya, za],
+            [width / 2, ya, za],
+            [width / 2, yb, zb],
+            [-width / 2, yb, zb],
+          ],
+          [
+            [0, v0],
+            [1, v0],
+            [1, v1],
+            [0, v1],
+          ],
+          false,
+        );
+      if (Math.min(y0, y1) < top - 1e-6)
+        quad(
+          [
+            [outer, ya, za],
+            [outer, mix(iy0, iy1, a), mix(iz0, iz1, a)],
+            [outer, mix(iy0, iy1, b), mix(iz0, iz1, b)],
+            [outer, yb, zb],
+          ],
+          [
+            [0, v0],
+            [0.2, v0],
+            [0.2, v1],
+            [0, v1],
+          ],
+          side > 0,
+        );
+    }
+    start += ribs;
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.computeVertexNormals();
+  p.add(tag(g, 1, side), 'track', x);
+  // Dark backing behind the wheels.
+  const backing = new THREE.Shape(inner.map(([z, y]) => new THREE.Vector2(z * -side, y)));
+  p.add(new THREE.ShapeGeometry(backing), black, x + outer, 0, 0, 0, side * halfPi);
+  if (!p.detail) return;
+  // Raised grousers on the sloped runs, where the track is visible in profile.
+  path.forEach(([z0, y0], i) => {
+    const [z1, y1] = path[(i + 1) % path.length];
+    const dz = (z1 - z0) / lengths[i],
+      dy = (y1 - y0) / lengths[i];
+    if (Math.abs(dy) < 0.2) return;
+    const count = Math.max(1, Math.round(lengths[i] / LINK));
+    for (let k = 0; k < count; k++) {
+      const t = ((k + 0.45) * lengths[i]) / count;
+      const tooth = new THREE.BoxGeometry(width * 0.92, 0.022, 0.03);
+      p.add(tag(tooth, 3, side, dy, dz), 0x5b544b, x, y0 + dy * t, z0 + dz * t, Math.atan2(-dy, dz));
+    }
+  });
+}
 function plate(points: Profile, depth: number, bevel = 0) {
   const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
   return new THREE.ExtrudeGeometry(shape, {
@@ -35,32 +155,42 @@ function turned(points: Profile, n: number) {
 }
 // A recessed hub and raised rim on the visible side only. The inner face is inside the track.
 function wheel(p: Parts, x: number, y: number, z: number, r: number, side: number, end: boolean) {
-  const n = 8;
+  const n = p.detail ? 14 : 8;
   const face = -side * halfPi;
-  p.add(
-    turned(
-      [
+  // Bring each part into model space first so its vertices and axle share one frame.
+  const add = (g: THREE.BufferGeometry, surface: Surface, dx: number, ry = 0, rz = 0) => {
+    p.add(tag(g, 2, side, y, z, 1 / r), surface, x + dx, y, z, 0, ry, rz);
+  };
+  const tyre: Profile = p.detail
+    ? [
+        [r * 0.95, -0.044],
+        [r, -0.03],
+        [r * 0.97, 0.003],
+        [r * 0.77, 0.01],
+        [r * 0.63, -0.007],
+      ]
+    : [
         [r, -0.038],
         [r, 0],
         [r * 0.76, 0.009],
         [r * 0.63, -0.007],
-      ],
-      n,
-    ),
-    end ? edge : rubber,
-    x,
-    y,
-    z,
-    0,
-    0,
-    face,
-  );
-  p.add(new THREE.CircleGeometry(r * 0.66, n), 'hub', x - side * 0.005, y, z, 0, side * halfPi);
-  p.add(new THREE.CircleGeometry(r * 0.202, 6), end ? 'stripe' : edge, x + side * 0.005, y, z, 0, side * halfPi);
+      ];
+  add(turned(tyre, n), end ? edge : rubber, 0, 0, face);
+  add(new THREE.CircleGeometry(r * 0.66, n), 'hub', -side * 0.005, side * halfPi);
+  add(new THREE.CircleGeometry(r * 0.202, 6), end ? 'stripe' : edge, side * 0.005, side * halfPi);
+  if (!p.detail) return;
+  add(new THREE.CylinderGeometry(r * 0.15, r * 0.24, 0.03, 10), end ? 'stripe' : 'steel', side * 0.008, 0, face);
+  if (end)
+    for (let i = 0; i < 8; i++) {
+      // Sprocket teeth, seated in the rim.
+      const a = (i * Math.PI * 2) / 8;
+      const tooth = new THREE.BoxGeometry(0.026, r * 0.2, r * 0.2).translate(-side * 0.022, r * 1.02, 0).rotateX(a);
+      add(tooth, edge, 0);
+    }
 }
 
-function chassis(type: TankModelType) {
-  const p = new Parts();
+function chassis(type: TankModelType, detail = false) {
+  const p = new Parts(detail);
   const { length, width, track, deck, wheels, pivot } = specs[type];
   const light = type === 'light',
     heavy = type === 'heavy';
@@ -81,16 +211,7 @@ function chassis(type: TankModelType) {
       [-half, top - 0.085],
       [-half + 0.035, 0.14],
     ];
-    const belt = plate(path, track).rotateY(-halfPi);
-    // Map the tread blocks along the perimeter, including the inclined front and rear sections.
-    const uv = belt.getAttribute('uv'),
-      pos = belt.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
-      uv.setXY(i, pos.getX(i) / track + 0.5, pos.getY(i) / top);
-    }
-    const tread = new THREE.BufferGeometry();
-    tread.copy(belt);
-    p.add(tread, 'track', x);
+    tread(p, path, track, x, s);
     for (let i = 0; i < wheels + 2; i++) {
       const end = i === 0 || i === wheels + 1;
       const r = spacing * (end ? 0.39 : 0.465);
@@ -198,7 +319,83 @@ function chassis(type: TankModelType) {
   p.box('vent', bodyWidth * 0.8, 0.04, 0.36, 0, deck + 0.018, half - 0.27, 0.12);
   for (const s of sides) p.box(edge, 0.021, 0.04, 0.35, s * bodyWidth * 0.36, deck + 0.025, half - 0.27, 0.12);
   p.cyl('steel', bodyWidth * 0.413, bodyWidth * 0.46, 0.09, 12, 0, deck + 0.052, pivot);
+  if (detail) stowage(p, type, bodyWidth, top);
   return p;
+}
+
+/** Fittings that only read at close range: tow cable, spare links, tool boxes, bolts, grab rails and welds. */
+function stowage(p: Parts, type: TankModelType, bodyWidth: number, top: number) {
+  const { length, width, track, deck, pivot } = specs[type];
+  const half = length / 2;
+  const heavy = type === 'heavy';
+  const inner = width / 2 - track;
+  const bolt = (x: number, y: number, z: number, rx = 0, rz = 0) =>
+    p.add(new THREE.ConeGeometry(0.014, 0.012, 5, 1, true), edge, x, y, z, rx, 0, rz);
+  for (const s of sides) {
+    const x = s * (width / 2 - track / 2);
+    // Bolted fender seams and a tool box with two latches behind the shoulder stripe.
+    for (let i = 0; i < 6; i++) bolt(s * (width / 2 - 0.004), top + 0.058, -half + 0.32 + (i * (length - 0.6)) / 5);
+    const z = heavy ? 0.52 : half - 0.61;
+    p.box('camo', track * 0.76, 0.088, 0.24, x, top + 0.095, z);
+    p.box(iron, track * 0.8, 0.012, 0.25, x, top + 0.142, z);
+    for (const dz of [-0.07, 0.07]) p.box(edge, 0.012, 0.038, 0.026, x + s * track * 0.385, top + 0.112, z + dz);
+    // Lamp guards.
+    for (const dx of [-0.3, 0, 0.3]) p.box(iron, 0.012, 0.09, 0.012, x + dx * track, top - 0.002, -half + 0.004);
+    p.box('warm', 0.03, 0.026, 0.016, s * bodyWidth * 0.42, deck - 0.03, half - 0.075);
+    // Mud flap behind the drive sprocket.
+    p.box(rubber, track * 0.86, 0.12, 0.014, x, top - 0.05, half - 0.034, -0.14);
+  }
+  // Coiled tow cable along the left flank, ending in two eyes.
+  const run = heavy ? 0.42 : 0.5;
+  const y = deck + 0.024,
+    x = -inner + 0.045;
+  const cable = new THREE.CatmullRomCurve3(
+    [
+      [x, y, pivot - run * 0.4],
+      [x + 0.03, y + 0.004, pivot],
+      [x, y, pivot + run * 0.5],
+      [x + 0.055, y + 0.004, pivot + run],
+      [x + 0.2, y, pivot + run + 0.05],
+    ].map((v) => new THREE.Vector3().fromArray(v)),
+  );
+  if (!heavy) p.add(new THREE.TubeGeometry(cable, 18, 0.0125, 5), 0x6d6a62);
+  // Spare track links on the rear plate, then the engine deck: hinges, filler caps and lifting eyes.
+  for (let i = 0; i < 4; i++) {
+    const at = (i - 1.5) * 0.115;
+    p.box('track', 0.1, 0.075, 0.03, at, deck * 0.6, half - 0.05, 0.12);
+    p.box(edge, 0.03, 0.022, 0.014, at, deck * 0.6, half - 0.03, 0.12);
+  }
+  const rear = half - 0.47;
+  p.box(iron, bodyWidth * 0.76, 0.012, 0.016, 0, deck + 0.026, rear);
+  for (const s of sides) {
+    p.cyl(iron, 0.036, 0.04, 0.02, 7, s * bodyWidth * 0.31, deck + 0.026, rear - 0.07);
+    p.add(new THREE.TorusGeometry(0.022, 0.006, 4, 8, Math.PI), edge, s * bodyWidth * 0.43, deck + 0.018, rear - 0.05);
+    for (let i = 0; i < 4; i++) bolt(s * bodyWidth * 0.45, deck + 0.022, pivot - 0.24 + i * 0.16);
+  }
+  if (!heavy) {
+    // Welded splash board ahead of the turret ring.
+    for (const s of sides)
+      p.beam(
+        iron,
+        0.024,
+        [0, deck + 0.03, pivot - bodyWidth * 0.58],
+        [s * bodyWidth * 0.36, deck + 0.03, pivot - bodyWidth * 0.42],
+      );
+  }
+}
+
+/** Ring of bolts around a hatch or cupola. */
+function bolts(p: Parts, radius: number, count: number, x: number, y: number, z: number) {
+  for (let i = 0; i < count; i++) {
+    const a = (i * Math.PI * 2) / count;
+    p.add(
+      new THREE.ConeGeometry(0.014, 0.012, 5, 1, true),
+      edge,
+      x + Math.cos(a) * radius,
+      y,
+      z + Math.sin(a) * radius,
+    );
+  }
 }
 
 function scout(t: Parts, gun: Parts, radar: Parts, muzzles: THREE.Vector3[]) {
@@ -244,7 +441,7 @@ function scout(t: Parts, gun: Parts, radar: Parts, muzzles: THREE.Vector3[]) {
           [0.046, 0.616],
           [0.046, 0.59],
         ],
-        8,
+        gun.detail ? 18 : 8,
       ),
       'steel',
       x,
@@ -253,7 +450,14 @@ function scout(t: Parts, gun: Parts, radar: Parts, muzzles: THREE.Vector3[]) {
       -halfPi,
     );
     gun.add(new THREE.CircleGeometry(0.046, 8), 'lamp', x, 0, -0.609, 0, Math.PI);
-    gun.add(new THREE.CylinderGeometry(0.067, 0.067, 0.038, 8, 1, true), 'stripe', x, 0, -0.564, halfPi);
+    gun.add(
+      new THREE.CylinderGeometry(0.067, 0.067, 0.038, gun.detail ? 18 : 8, 1, true),
+      'stripe',
+      x,
+      0,
+      -0.564,
+      halfPi,
+    );
     muzzles.push(new THREE.Vector3(x, 0, -0.617));
   }
   t.box(iron, 0.16, 0.078, 0.116, 0.017, 0.25, -0.146);
@@ -261,9 +465,30 @@ function scout(t: Parts, gun: Parts, radar: Parts, muzzles: THREE.Vector3[]) {
   t.beam(iron, 0.014, [-0.238, 0.198, 0.175], [-0.302, 0.552, 0.32]);
   t.cyl('steel', 0.094, 0.109, 0.06, 8, 0, 0.237, 0.118);
   radar.box(edge, 0.038, 0.112, 0.038, 0, 0.049, 0);
-  radar.add(new THREE.TorusGeometry(0.111, 0.017, 4, 12), 'steel', 0, 0.165, 0, 0.3);
+  radar.add(
+    new THREE.TorusGeometry(0.111, 0.017, radar.detail ? 8 : 4, radar.detail ? 28 : 12),
+    'steel',
+    0,
+    0.165,
+    0,
+    0.3,
+  );
   radar.box('lamp', 0.086, 0.042, 0.043, 0, 0.165, 0);
   radar.box(iron, 0.029, 0.127, 0.025, 0, 0.108, 0);
+  if (!t.detail) return;
+  // Cooling jackets on both emitters, a roof hatch, smoke cups and grab rails.
+  for (const s of sides) {
+    for (let i = 0; i < 6; i++)
+      gun.add(new THREE.CylinderGeometry(0.057, 0.057, 0.009, 14), iron, s * 0.109, 0, -0.29 - i * 0.034, halfPi);
+    for (let i = 0; i < 3; i++)
+      t.cyl('steel', 0.022, 0.026, 0.09, 5, s * 0.302, 0.2, 0.05 + i * 0.062, -0.5, 0, -s * 0.6);
+    t.beam(edge, 0.012, [s * 0.23, 0.225, 0.13], [s * 0.2, 0.225, 0.25]);
+    t.box(edge, 0.015, 0.02, 0.1, s * 0.324, 0.115, 0.02);
+  }
+  gun.box(iron, 0.15, 0.03, 0.05, 0, 0.01, -0.2);
+  t.cyl('camo', 0.077, 0.085, 0.022, 9, -0.15, 0.232, -0.06);
+  bolts(t, 0.066, 8, -0.15, 0.247, -0.06);
+  t.box('vent', 0.21, 0.02, 0.09, 0, 0.226, 0.262);
 }
 
 function mainBattle(t: Parts, gun: Parts, muzzles: THREE.Vector3[]) {
@@ -325,7 +550,7 @@ function mainBattle(t: Parts, gun: Parts, muzzles: THREE.Vector3[]) {
         [0.054, 0.983],
         [0.054, 0.914],
       ],
-      10,
+      gun.detail ? 24 : 10,
     ),
     'steel',
     0,
@@ -334,11 +559,30 @@ function mainBattle(t: Parts, gun: Parts, muzzles: THREE.Vector3[]) {
     -halfPi,
   );
   gun.add(new THREE.CircleGeometry(0.055, 10), black, 0, 0, -0.926, 0, Math.PI);
-  gun.add(new THREE.CylinderGeometry(0.099, 0.099, 0.056, 10, 1, true), 'stripe', 0, 0, -0.458, halfPi);
+  gun.add(new THREE.CylinderGeometry(0.1, 0.1, 0.056, gun.detail ? 24 : 10, 1, true), 'stripe', 0, 0, -0.458, halfPi);
   for (const z of [-0.255, -0.757])
-    gun.add(new THREE.CylinderGeometry(0.081, 0.081, 0.029, 10, 1, true), iron, 0, 0, z, halfPi);
+    gun.add(new THREE.CylinderGeometry(0.081, 0.081, 0.029, gun.detail ? 24 : 10, 1, true), iron, 0, 0, z, halfPi);
   for (const z of [-0.878, -0.932]) gun.box(black, 0.192, 0.063, 0.029, 0, 0, z);
   muzzles.push(new THREE.Vector3(0, 0, -0.985));
+  if (!t.detail) return;
+  // Commander's periscope ring and machine gun, turret-roof bolts, stowed rolls and armor seams.
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    t.box('glass', 0.042, 0.03, 0.022, -0.119 + Math.sin(a) * 0.143, 0.392, 0.128 + Math.cos(a) * 0.143, 0, a);
+  }
+  bolts(t, 0.1, 9, -0.119, 0.42, 0.128);
+  t.box(iron, 0.04, 0.05, 0.13, -0.235, 0.44, 0.07);
+  t.cyl('steel', 0.012, 0.014, 0.3, 6, -0.235, 0.452, -0.13, halfPi);
+  t.box('camo', 0.05, 0.06, 0.07, -0.285, 0.43, 0.09);
+  t.cyl(0x8d7b56, 0.041, 0.041, 0.24, 7, -0.16, 0.12, 0.577, 0, 0, halfPi);
+  t.cyl(0x6f6847, 0.045, 0.045, 0.2, 7, 0.13, 0.125, 0.577, 0, 0, halfPi);
+  t.box(0x5d6048, 0.12, 0.1, 0.07, 0.27, 0.13, 0.575);
+  for (const s of sides) {
+    t.beam(edge, 0.014, [s * 0.4, 0.29, -0.02], [s * 0.4, 0.29, 0.2]);
+    for (let i = 0; i < 4; i++) t.box(edge, 0.016, 0.016, 0.016, s * 0.21, 0.303, -0.33 + i * 0.05);
+    for (let i = 0; i < 3; i++) t.box(iron, 0.012, 0.18, 0.012, s * 0.5, 0.15, -0.36 + i * 0.13, 0, s * 0.607);
+  }
+  for (let i = 0; i < 4; i++) gun.add(new THREE.TorusGeometry(0.064, 0.007, 5, 20), iron, 0, 0, -0.58 - i * 0.045);
 }
 
 function launcher(hull: Parts, t: Parts, gun: Parts, radar: Parts, muzzles: THREE.Vector3[]) {
@@ -399,7 +643,7 @@ function launcher(hull: Parts, t: Parts, gun: Parts, radar: Parts, muzzles: THRE
             [0.114, 0.049],
             [0.114, -0.104],
           ],
-          8,
+          gun.detail ? 16 : 8,
         ),
         'steel',
         x,
@@ -438,20 +682,65 @@ function launcher(hull: Parts, t: Parts, gun: Parts, radar: Parts, muzzles: THRE
   radar.box('vent', 0.424, 0.215, 0.018, 0, 0.16, -0.05, 0.234);
   radar.box('stripe', 0.409, 0.041, 0.022, 0, 0.17, 0.052, 0.234);
   radar.box('lamp', 0.083, 0.067, 0.067, 0, 0.303, 0.031);
+  if (!t.detail) return;
+  // Hydraulic elevation rams, cab door frames, launcher ribs and lifting points.
+  for (const s of sides) {
+    t.beam('steel', 0.052, [s * 0.36, 0.11, -0.28], [s * 0.36, 0.42, -0.02]);
+    t.beam(edge, 0.03, [s * 0.36, 0.38, -0.05], [s * 0.36, 0.55, 0.1]);
+    hull.box(iron, 0.012, 0.24, 0.2, s * 0.569, 0.62, -0.81);
+    hull.box(edge, 0.016, 0.02, 0.07, s * 0.576, 0.62, -0.76);
+    hull.box(edge, 0.02, 0.13, 0.085, s * 0.62, 0.78, -0.95, 0, s * 0.3);
+    for (let i = 0; i < 5; i++) {
+      gun.box(iron, 0.016, 0.42, 0.022, s * 0.525, 0, -0.29 + i * 0.145);
+      gun.box(edge, 0.03, 0.016, 0.03, s * 0.22, 0.363, -0.36 + i * 0.18);
+    }
+    for (let i = 0; i < 6; i++) bolt(hull, s * 0.5, 0.868, -0.99 + i * 0.085);
+  }
+  for (const y of [-0.153, 0.153])
+    for (const x of [-0.307, 0, 0.307]) gun.cyl(black, 0.088, 0.1, 0.04, 8, x, y, 0.624, halfPi);
+  hull.box(0x5d6048, 0.3, 0.14, 0.15, 0.32, 0.74, -0.4);
+  hull.cyl(0x8d7b56, 0.055, 0.055, 0.36, 7, -0.28, 0.72, -0.4, 0, 0, halfPi);
 }
+const bolt = (p: Parts, x: number, y: number, z: number) =>
+  p.add(new THREE.ConeGeometry(0.014, 0.014, 5, 1, true), edge, x, y, z);
 
 const prototypes = new Map<string, THREE.Group>();
 export function clearTankTemplates() {
   prototypes.clear();
 }
+
+/** Builds the four assemblies once per level of detail. Teams share the geometry. */
+function assemblies(type: TankModelType, detail: boolean) {
+  const hull = chassis(type, detail),
+    upper = new Parts(detail),
+    weapon = new Parts(detail),
+    scanner = new Parts(detail),
+    muzzles: THREE.Vector3[] = [];
+  if (type === 'light') scout(upper, weapon, scanner, muzzles);
+  else if (type === 'medium') mainBattle(upper, weapon, muzzles);
+  else launcher(hull, upper, weapon, scanner, muzzles);
+  return { parts: { chassis: hull, mantlet: upper, weapon, sensor: scanner }, muzzles };
+}
+const geometryKey = (type: TankModelType, name: string, detail: boolean) => `${type}-${name}${detail ? '-near' : ''}`;
+
+/** Swap every assembly between the battle mesh and the close-up mesh. Draw calls stay the same. */
+export function setTankDetail(model: THREE.Object3D, detail: boolean) {
+  const data = model.userData;
+  if (data.detail === detail) return;
+  data.detail = detail;
+  model.traverse((item) => {
+    if (!(item instanceof THREE.Mesh) || !['chassis', 'mantlet', 'weapon', 'sensor'].includes(item.name)) return;
+    item.geometry = sharedGeometry(geometryKey(data.type, item.name, detail), () => {
+      throw new Error(`Missing tank geometry ${data.type}-${item.name}`);
+    });
+  });
+}
+
 function template(type: TankModelType, team: TankTeam) {
   const d = specs[type],
     root = new THREE.Group();
-  const hull = chassis(type),
-    upper = new Parts(),
-    weapon = new Parts(),
-    scanner = new Parts(),
-    muzzles: THREE.Vector3[] = [];
+  const near = assemblies(type, true),
+    far = assemblies(type, false);
   const turret = new THREE.Group(),
     recoil = new THREE.Group(),
     radar = new THREE.Group();
@@ -461,42 +750,49 @@ function template(type: TankModelType, team: TankTeam) {
   recoil.name = 'recoilGroup';
   radar.name = 'radar';
   if (type === 'light') {
-    scout(upper, weapon, scanner, muzzles);
     recoil.position.set(0, 0.097, -0.39);
     recoil.scale.z = 1.39;
     radar.position.set(0, 0.261, 0.118);
   } else if (type === 'medium') {
-    mainBattle(upper, weapon, muzzles);
     recoil.position.set(0, 0.133, -0.536);
   } else {
-    launcher(hull, upper, weapon, scanner, muzzles);
     recoil.position.y = 0.648;
     recoil.rotation.x = (16 * Math.PI) / 180;
     radar.position.set(0.729, 1.138, 0.207);
   }
-  function assemble(name: string, parts: Parts, metal = false) {
+  function assemble(name: keyof typeof far.parts, metal = false) {
+    sharedGeometry(geometryKey(type, name, true), () => near.parts[name].build());
     const m = mesh(
-      sharedGeometry(`${type}-${name}`, () => parts.build()),
+      sharedGeometry(geometryKey(type, name, false), () => far.parts[name].build()),
       armorMaterial(team, metal),
     );
     m.name = name;
     return m;
   }
-  root.add(assemble('chassis', hull), turret, contactShadow(d.width * 1.46, d.length * 1.12));
-  turret.add(assemble('mantlet', upper), recoil);
-  recoil.add(assemble('weapon', weapon, true));
+  root.add(assemble('chassis'), turret, contactShadow(d.width * 1.46, d.length * 1.12));
+  turret.add(assemble('mantlet'), recoil);
+  recoil.add(assemble('weapon', true));
   if (type !== 'medium') {
-    radar.add(assemble('sensor', scanner, true));
+    radar.add(assemble('sensor', true));
     turret.add(radar);
   }
   root.userData = {
     type,
     team,
+    detail: false,
     accentColor: palette[team].light,
-    muzzles: muzzles.map((p) => p.toArray()),
+    muzzles: far.muzzles.map((p) => p.toArray()),
     exhaust: [0, d.deck + 0.08, d.length * 0.39],
+    // Native dimensions: the scene turns world travel into track and wheel rotation with these.
+    gauge: d.width - d.track,
+    hullLength: d.length,
+    hullWidth: d.width,
   };
-  fitFootprint(root, UNIT_CONFIGS[type].radius);
+  // Both levels share one scale, so the tank never changes size when the camera approaches.
+  setTankDetail(root, true);
+  const reach = sweptRadius(root);
+  setTankDetail(root, false);
+  fitFootprint(root, UNIT_CONFIGS[type].radius, 0.96, false, reach);
   return root;
 }
 export function createTankModel(type: TankModelType, team: TankTeam) {
@@ -508,15 +804,27 @@ export function createTankModel(type: TankModelType, team: TankTeam) {
   }
   // Clone transforms only. Never keep Object3D references in the serializable prototype's userData.
   const model = base.clone();
+  // Pitch and roll follow the ground in the hull's own frame.
+  model.rotation.order = 'YXZ';
   const recoilGroup = model.getObjectByName('recoilGroup')!;
+  const gear = runningGearMaterial(team, LINK);
+  (model.getObjectByName('chassis') as THREE.Mesh).material = gear.material;
   Object.assign(model.userData, {
     turret: model.getObjectByName('turret'),
     radar: model.getObjectByName('radar'),
     recoilGroup,
+    travel: gear.travel,
     baseY: recoilGroup.position.y,
     baseZ: recoilGroup.position.z,
     recoilDist: specs[type].recoil,
     muzzlePoints: model.userData.muzzles.map((xyz: number[]) => new THREE.Vector3().fromArray(xyz)),
   });
   return model;
+}
+
+/** Advance the running gear. Distances are in world units; the shader works in model units. */
+export function rollTracks(model: THREE.Object3D, left: number, right: number) {
+  const { travel, modelScale } = model.userData;
+  travel.x += left / modelScale;
+  travel.y += right / modelScale;
 }

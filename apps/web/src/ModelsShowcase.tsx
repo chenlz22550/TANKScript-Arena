@@ -12,6 +12,9 @@ import {
   createProjectileModel,
   createResourceNodeModel,
   createTankModel,
+  setTankDetail,
+  rollTracks,
+  Wrecks,
   disposeModelAssets,
   disposeObject,
   ModelEffects,
@@ -21,6 +24,7 @@ import {
   type TankTeam,
 } from './tankModels3D';
 import { createTerrainDiorama } from './terrainArt3D';
+import { PostFx } from './postfx';
 import './styles/models-showcase.css';
 
 const tanks: TankModelType[] = ['light', 'medium', 'heavy'];
@@ -51,6 +55,9 @@ type Options = {
   smoke: boolean;
   spin: boolean;
   shot: number;
+  drive: boolean;
+  near: boolean;
+  wreck: number;
   reset: number;
 };
 const initial: Options = {
@@ -64,6 +71,9 @@ const initial: Options = {
   smoke: false,
   spin: false,
   shot: 0,
+  drive: false,
+  near: true,
+  wreck: 0,
   reset: 0,
 };
 type Stats = { calls: number; triangles: number };
@@ -240,6 +250,7 @@ function makePanel(env: THREE.Texture, options: Options) {
   scene.add(content, markers);
   const models: THREE.Group[] = [];
   function add(model: THREE.Group, x = 0, z = 0) {
+    if (model.userData.travel) setTankDetail(model, options.near);
     models.push(model);
     content.add(model);
     model.position.set(x, 0, z);
@@ -412,6 +423,15 @@ function framePanel(
   return target;
 }
 
+/** Run the gear on the stand: straight ahead with a slow weave, so both tracks can be compared. */
+function drive(model: THREE.Group, dt: number, now: number) {
+  const step = Math.min(0.05, dt);
+  const weave = 0.55 * Math.sin(now * 0.0011);
+  rollTracks(model, step * (1.5 - weave), step * (1.5 + weave));
+  model.rotation.x = 0.008 * Math.sin(now * 0.013);
+  model.rotation.z = 0.006 * Math.sin(now * 0.017);
+}
+
 function startInteractive(
   renderer: THREE.WebGLRenderer,
   env: THREE.Texture,
@@ -427,33 +447,45 @@ function startInteractive(
   const shots = new Set<ReturnType<typeof launchPreview>>();
   let panel: Panel;
   let effects: ModelEffects;
+  let wrecks: Wrecks;
+  let post: PostFx | undefined;
   let stats: Stats;
   let previous: Options | undefined;
   let sizeChanged = true;
   let last: Stats = { calls: -1, triangles: -1 };
   let raf = 0;
+  let rebuildAt = 0;
+  const size = new THREE.Vector2(1, 1);
   let lastTime = performance.now();
   function release() {
     shots.clear();
+    wrecks?.clear();
     effects?.dispose();
     panel?.dispose();
   }
   function draw(now: number) {
     const o = read();
     const modeChanged = previous?.mode !== o.mode;
-    const rebuild = modeChanged || previous?.team !== o.team || previous?.owner !== o.owner;
+    const rebuild =
+      modeChanged || previous?.team !== o.team || previous?.owner !== o.owner || (rebuildAt !== 0 && now >= rebuildAt);
     if (rebuild) {
       const orientation = modeChanged ? 0 : panel.models[0].rotation.y;
+      rebuildAt = 0;
       release();
       panel = makePanel(env, o);
       panel.weapons?.layout(camera.aspect);
       for (const model of panel.models) model.rotation.y = orientation;
       effects = new ModelEffects(panel.scene);
+      wrecks = new Wrecks(effects);
+      if (post) post.setScene(panel.scene);
+      else {
+        post = new PostFx(renderer, panel.scene, camera);
+        post.setSize(size.x, size.y);
+      }
       stats = trackDraws(panel.content);
     }
     if (modeChanged || sizeChanged || previous?.reset !== o.reset) {
-      const el = renderer.domElement;
-      controls.target.copy(framePanel(camera, panel, o.preset, el.width / el.height));
+      controls.target.copy(framePanel(camera, panel, o.preset, size.x / size.y));
       controls.minDistance = panel.radius * 0.93;
       sizeChanged = false;
     }
@@ -471,11 +503,22 @@ function startInteractive(
       } else if (o.mode !== 'terrain') {
         const fired = previous && previous.shot !== o.shot;
         if (fired) effects.fire(model, now);
+        if (previous && previous.wreck !== o.wreck) {
+          effects.explode(model.position.clone().setY(0.4), now, 0.91);
+          wrecks.add(model, now);
+          // Bring in a fresh vehicle once the wreck has burnt out.
+          rebuildAt = now + 7600;
+        }
+        if (rebuildAt) continue;
+        if (!rebuild && previous?.near !== o.near) setTankDetail(model, o.near);
+        if (o.drive) drive(model, (now - lastTime) / 1000, now);
         effects.tank(model, now, o.smoke ? 0.16 : 1);
+        if (fired) effects.muzzleBlast(model, now);
         if (fired) shots.add(launchPreview(panel.scene, effects, model, now));
       }
     }
     for (const advance of shots) if (!advance(now)) shots.delete(advance);
+    wrecks.update(now);
     effects.update(now);
     controls.autoRotate = o.spin;
     controls.update(Math.min(0.1, (now - lastTime) / 1000));
@@ -485,7 +528,7 @@ function startInteractive(
     fog.far = fog.near + panel.radius * 4;
     lastTime = now;
     stats.calls = stats.triangles = 0;
-    renderer.render(panel.scene, camera);
+    post!.render(now);
     if (stats.calls !== last.calls || stats.triangles !== last.triangles) {
       last = { ...stats };
       report(last);
@@ -495,13 +538,16 @@ function startInteractive(
   }
   raf = requestAnimationFrame(draw);
   return {
-    resize() {
+    resize(w: number, h: number) {
+      size.set(w, h);
+      post?.setSize(w, h);
       sizeChanged = true;
     },
     dispose() {
       cancelAnimationFrame(raf);
       controls.dispose();
       release();
+      post?.dispose();
     },
   };
 }
@@ -743,6 +789,20 @@ export default function ModelsShowcase() {
                 <>
                   <button type="button" aria-pressed={smoke} onClick={() => patch({ smoke: !smoke })}>
                     低血冒烟
+                  </button>
+                  <button type="button" aria-pressed={options.drive} onClick={() => patch({ drive: !options.drive })}>
+                    行驶
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={options.near}
+                    title="近景高模与实战远景模型对照"
+                    onClick={() => patch({ near: !options.near })}
+                  >
+                    高模
+                  </button>
+                  <button type="button" onClick={() => patch({ wreck: options.wreck + 1 })}>
+                    击毁
                   </button>
                   <button className="ms-fire" type="button" onClick={() => patch({ shot: options.shot + 1 })}>
                     <svg

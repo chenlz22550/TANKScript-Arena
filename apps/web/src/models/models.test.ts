@@ -12,6 +12,11 @@ import {
   setHeadquartersWreck,
   setNodeProgress,
   createTankModel,
+  setTankDetail,
+  rollTracks,
+  GroundMarks,
+  Wrecks,
+  WRECK_LIMIT,
   disposeModelAssets,
   disposeObject,
   footprintRadius,
@@ -46,27 +51,39 @@ for (const [type, min, max, ports] of [
     it(`${team} ${type} stays grounded and within budget through rotation and recoil`, () => {
       const m = createTankModel(type, team),
         d = m.userData;
-      const { calls, tris } = stats(m);
-      expect(calls).toBeLessThanOrEqual(6);
-      expect(tris).toBeGreaterThanOrEqual(min);
-      expect(tris).toBeLessThanOrEqual(max);
-      expect(new THREE.Box3().setFromObject(m, true).min.y).toBeCloseTo(0, 5);
+      const scale = m.scale.x;
       expect(d.turret.name).toBe('turret');
       expect(d.muzzlePoints.length).toBe(ports);
       expect(d.footprintRadius).toBeLessThanOrEqual(UNIT_CONFIGS[type].radius);
-      for (let i = 0; i < 24; i++) {
-        d.turret.rotation.y = (i * Math.PI) / 12;
-        if (d.radar) d.radar.rotation.y = i * 0.61;
-        d.recoilGroup.position.z = d.baseZ + (i % 2) * d.recoilDist;
-        expect(footprintRadius(m)).toBeLessThanOrEqual(UNIT_CONFIGS[type].radius);
+      for (const near of [false, true]) {
+        setTankDetail(m, near);
+        const { calls, tris } = stats(m);
+        expect(calls).toBeLessThanOrEqual(6);
+        expect(tris).toBeGreaterThanOrEqual(near ? max : min);
+        expect(tris).toBeLessThanOrEqual(near ? 9000 : max);
+        expect(m.scale.x).toBe(scale);
+        expect(new THREE.Box3().setFromObject(m, true).min.y).toBeCloseTo(0, 5);
+        for (let i = 0; i < 24; i++) {
+          d.turret.rotation.y = (i * Math.PI) / 12;
+          if (d.radar) d.radar.rotation.y = i * 0.61;
+          d.recoilGroup.position.z = d.baseZ + (i % 2) * d.recoilDist;
+          expect(footprintRadius(m)).toBeLessThanOrEqual(UNIT_CONFIGS[type].radius);
+        }
       }
     });
 }
 it('keeps shared buffers and materials alive until the pool is released', () => {
   const a = createTankModel('medium', 'red'),
     b = createTankModel('medium', 'red');
-  const ma = a.getObjectByName('chassis') as THREE.Mesh,
-    mb = b.getObjectByName('chassis') as THREE.Mesh;
+  const ma = a.getObjectByName('mantlet') as THREE.Mesh,
+    mb = b.getObjectByName('mantlet') as THREE.Mesh;
+  // Tracks roll independently, so each chassis owns its material but still shares the geometry.
+  const ha = a.getObjectByName('chassis') as THREE.Mesh<THREE.BufferGeometry, THREE.Material>,
+    hb = b.getObjectByName('chassis') as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+  expect(ha.geometry).toBe(hb.geometry);
+  expect(ha.material).not.toBe(hb.material);
+  expect(ha.material.customProgramCacheKey()).toBe(hb.material.customProgramCacheKey());
+  const running = vi.spyOn(ha.material, 'dispose');
   expect(a.userData.turret).not.toBe(b.userData.turret);
   expect(ma.geometry).toBe(mb.geometry);
   expect(ma.material).toBe(mb.material);
@@ -74,6 +91,7 @@ it('keeps shared buffers and materials alive until the pool is released', () => 
     material = vi.spyOn(ma.material as THREE.Material, 'dispose');
   disposeObject(a);
   disposeObject(b);
+  expect(running).toHaveBeenCalledTimes(1);
   expect(geometry).not.toHaveBeenCalled();
   expect(material).not.toHaveBeenCalled();
   disposeModelAssets();
@@ -212,4 +230,73 @@ it('shares projectile bodies across factions, with independent glows and a bound
     disposeObject(b);
   }
   fx.dispose();
+});
+
+it('caps wrecks, keeps pooled tank assets alive and hides wrecks outside vision', () => {
+  const scene = new THREE.Scene();
+  const effects = new ModelEffects(scene);
+  const wrecks = new Wrecks(effects);
+  const survivor = createTankModel('medium', 'red');
+  const geometry = vi.spyOn((survivor.getObjectByName('mantlet') as THREE.Mesh).geometry, 'dispose');
+  for (let i = 0; i < WRECK_LIMIT + 6; i++) {
+    const tank = createTankModel('medium', 'red');
+    scene.add(tank);
+    wrecks.add(tank, 0);
+  }
+  expect(wrecks.count).toBe(WRECK_LIMIT);
+  wrecks.setVisibility(() => false);
+  wrecks.update(1000);
+  effects.update(1000);
+  expect((scene.getObjectByName('damage-plumes') as THREE.InstancedMesh).count).toBe(0);
+  wrecks.setVisibility(() => true);
+  wrecks.update(1200);
+  effects.update(1200);
+  expect((scene.getObjectByName('damage-plumes') as THREE.InstancedMesh).count).toBeGreaterThan(0);
+  wrecks.update(60000);
+  expect(wrecks.count).toBe(0);
+  expect(geometry).not.toHaveBeenCalled();
+  effects.dispose();
+  expect(scene.children).toHaveLength(0);
+});
+
+it('bounds explosions and ground marks, and leaves nothing behind after clearing', () => {
+  const scene = new THREE.Scene();
+  const effects = new ModelEffects(scene);
+  const marks = new GroundMarks(scene);
+  const at = new THREE.Vector3(1, 0, 2),
+    flat = new THREE.Quaternion();
+  for (let i = 0; i < 200; i++) effects.explode(at, 0, 1.7);
+  for (let i = 0; i < 5000; i++) {
+    marks.print(at, flat, 0.3, 0.4, i, 0.4);
+    marks.scorch(at, 2, i);
+  }
+  effects.update(100);
+  const batches = ['damage-plumes', 'debris', 'track-prints', 'scorch-marks'].map(
+    (name) => scene.getObjectByName(name) as THREE.InstancedMesh,
+  );
+  for (const batch of batches) {
+    expect(batch.count).toBeGreaterThan(0);
+    expect(batch.count).toBeLessThanOrEqual(batch.instanceMatrix.count);
+  }
+  const lights = scene.children.filter((item) => item instanceof THREE.PointLight);
+  expect(lights).toHaveLength(3);
+  effects.clear();
+  marks.clear();
+  for (const batch of batches) expect(batch.count).toBe(0);
+  for (const light of lights) expect(light.intensity).toBe(0);
+  marks.dispose();
+  effects.dispose();
+  expect(scene.children).toHaveLength(0);
+});
+
+it('tags treads and wheels of both sides for the rolling shader', () => {
+  const tank = createTankModel('light', 'blue');
+  const motion = (tank.getObjectByName('chassis') as THREE.Mesh).geometry.getAttribute('motion');
+  const parts = new Set<number>();
+  for (let i = 0; i < motion.count; i++) parts.add(motion.getX(i));
+  for (const part of [-2, -1, 0, 1, 2]) expect(parts.has(part)).toBe(true);
+  rollTracks(tank, 1, -1);
+  expect(tank.userData.travel.x).toBeGreaterThan(0);
+  expect(tank.userData.travel.y).toBe(-tank.userData.travel.x);
+  disposeObject(tank);
 });

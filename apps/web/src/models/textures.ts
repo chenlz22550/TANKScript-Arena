@@ -18,6 +18,8 @@ export const atlas = {
   glass: [1280, 768, 256],
 } as const;
 export type Surface = keyof typeof atlas | number;
+/** Height in pixels of one repeating rib in the 256 px track tile. */
+export const TREAD_RIB = 32;
 export const atlasWidth = 1536,
   atlasHeight = 1024;
 const textures = new Map<string, THREE.CanvasTexture>();
